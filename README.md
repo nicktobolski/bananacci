@@ -24,7 +24,7 @@ Ever tried to find the perfect volume on a powerful audio system, only to discov
 
 ## ✨ Features
 
-- **🍌 Visual Feedback**: See your volume level with 0-13 large yellow banana emojis
+- **🍌 Visual Feedback**: See your volume level with 0-13 large full-color banana emojis
 - **🎛️ 14-Step Control**: Precise volume adjustments (0%, 1%, 3%, 5%, 8%, 13%, 21%, 32%, 44%, 57%, 70%, 83%, 92%, 100%)
 - **🎵 Smooth Fading**: Beautiful volume transitions instead of jarring jumps
 - **🔊 Auto-Unmute**: Automatically unmutes when you increase from 0%

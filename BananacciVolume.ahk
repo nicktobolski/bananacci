@@ -12,7 +12,7 @@
 
 ; Initialize global variables for volume GUI
 global volumeGUI := ""
-global volumeTextControl := ""
+global emojiRenderer := ""  ; Direct2D/DirectWrite state, created once and reused
 
 ; Define volume levels - single source of truth for both control and display
 global VOLUME_LEVELS := [0, 1, 3, 5, 8, 13, 21, 32, 44, 57, 70, 83, 92, 100]
@@ -190,43 +190,30 @@ ShowVolumeIndicator(volume)
     ShowVolumeGUI(visualBar, xPos, yPos)
 }
 
-; Function to show custom volume GUI with colored bananas
+; Function to show custom volume GUI with full-color bananas
+; Uses a per-pixel-alpha layered window painted by Direct2D/DirectWrite, which
+; (unlike the classic GDI Text control) can render color emoji fonts.
 ShowVolumeGUI(visualBar, xPos, yPos)
 {
-    global volumeGUI, volumeTextControl
-    
+    global volumeGUI
+
+    ; Overlay geometry (same visual footprint as the original 910x100 GUI)
+    scale := A_ScreenDPI / 96
+    winX := xPos - 550
+    winY := yPos - 50
+
     ; Create GUI if it doesn't exist
     if (!volumeGUI)
     {
         volumeGUI := Gui()
-        volumeGUI.Opt("+AlwaysOnTop -Caption +ToolWindow +E0x20")  ; E0x20 makes it click-through
-        volumeGUI.BackColor := "FF00FF"  ; Background color to be made transparent
-                
-        ; Add only the banana text control with large font
-        volumeTextControl := volumeGUI.Add("Text", "x5 y5 w900 h90 cFFFF00 Left", visualBar)  ; Large yellow bananas
-        volumeTextControl.SetFont("s36")  ; Set font size to 48 points
-        
-        ; Show GUI at calculated position (adjusted for text padding, moved 200px left)
-        volumeGUI.Show("x" . (xPos - 550) . " y" . (yPos - 50) . " w910 h100 NoActivate")
-        
-        ; Set transparency after showing the GUI
-        WinSetTransColor("FF00FF", volumeGUI)
+        ; E0x20 = click-through, E0x80000 = layered window (per-pixel alpha)
+        volumeGUI.Opt("+AlwaysOnTop -Caption +ToolWindow +E0x20 +E0x80000")
+        volumeGUI.Show("x" . winX . " y" . winY . " NoActivate")
     }
-    else
-    {
-        ; Update existing GUI text if it still exists
-        try
-        {
-            volumeTextControl.Value := visualBar
-        }
-        catch
-        {
-            ; GUI was destroyed, recreate it
-            volumeGUI := ""
-            ShowVolumeGUI(visualBar, xPos, yPos)
-        }
-    }
-    
+
+    ; Paint the bananas (also positions and sizes the window)
+    RenderBananas(visualBar, winX, winY, scale)
+
     ; Reset timer to destroy GUI after 1.5 seconds (restart on each key press)
     SetTimer(DestroyVolumeGUI, 0)  ; Stop any existing timer first
     SetTimer(DestroyVolumeGUI, -1500)  ; Start new timer
@@ -238,6 +225,178 @@ DestroyVolumeGUI()
     global volumeGUI
     try
         volumeGUI.Destroy()
+    volumeGUI := ""
+}
+
+; ========================================
+; COLOR EMOJI RENDERER (Direct2D + DirectWrite)
+; ========================================
+
+; Function to lazily create the Direct2D/DirectWrite resources
+InitEmojiRenderer(scale)
+{
+    global emojiRenderer
+
+    r := {d2dFactory: 0, dwFactory: 0, textFormat: 0, target: 0, brush: 0
+        , memDC: 0, dib: 0, oldBmp: 0, width: 0, height: 0, scale: scale}
+
+    ; --- Factories ---
+    ; Pin the DLLs: DllCall would otherwise unload them after each call,
+    ; leaving the COM objects they created pointing at freed code.
+    DllCall("LoadLibrary", "Str", "d2d1.dll", "Ptr")
+    DllCall("LoadLibrary", "Str", "dwrite.dll", "Ptr")
+
+    iidD2D := Buffer(16)
+    DllCall("ole32\IIDFromString", "WStr", "{06152247-6f50-465a-9245-118bfd3b6007}", "Ptr", iidD2D)
+    DllCall("d2d1\D2D1CreateFactory", "Int", 0, "Ptr", iidD2D, "Ptr", 0, "Ptr*", &d2dFactory := 0, "HRESULT")
+    r.d2dFactory := d2dFactory
+
+    iidDW := Buffer(16)
+    DllCall("ole32\IIDFromString", "WStr", "{b859ee5a-d838-4b5b-a2e8-1adc7d93db48}", "Ptr", iidDW)
+    DllCall("dwrite\DWriteCreateFactory", "Int", 0, "Ptr", iidDW, "Ptr*", &dwFactory := 0, "HRESULT")
+    r.dwFactory := dwFactory
+
+    ; --- Text format: Segoe UI Emoji, 36pt (converted to pixels for this DPI) ---
+    ; IDWriteFactory::CreateTextFormat (vtable 15)
+    fontPx := 36 * A_ScreenDPI / 72
+    ComCall(15, dwFactory, "WStr", "Segoe UI Emoji", "Ptr", 0
+        , "Int", 400   ; DWRITE_FONT_WEIGHT_NORMAL
+        , "Int", 0     ; DWRITE_FONT_STYLE_NORMAL
+        , "Int", 5     ; DWRITE_FONT_STRETCH_NORMAL
+        , "Float", fontPx, "WStr", "en-us", "Ptr*", &textFormat := 0)
+    r.textFormat := textFormat
+    ComCall(5, textFormat, "Int", 1)  ; IDWriteTextFormat::SetWordWrapping(NO_WRAP)
+    ComCall(4, textFormat, "Int", 2)  ; IDWriteTextFormat::SetParagraphAlignment(CENTER)
+
+    ; --- Off-screen 32bpp premultiplied-alpha DIB the window is painted from ---
+    r.width := Round(910 * scale)
+    r.height := Round(100 * scale)
+    r.memDC := DllCall("gdi32\CreateCompatibleDC", "Ptr", 0, "Ptr")
+    bmi := Buffer(40, 0)                       ; BITMAPINFOHEADER
+    NumPut("UInt", 40, bmi, 0)                 ; biSize
+    NumPut("Int", r.width, bmi, 4)             ; biWidth
+    NumPut("Int", -r.height, bmi, 8)           ; biHeight (negative = top-down)
+    NumPut("UShort", 1, bmi, 12)               ; biPlanes
+    NumPut("UShort", 32, bmi, 14)              ; biBitCount
+    r.dib := DllCall("gdi32\CreateDIBSection", "Ptr", r.memDC, "Ptr", bmi, "UInt", 0
+        , "Ptr*", &bits := 0, "Ptr", 0, "UInt", 0, "Ptr")
+    r.oldBmp := DllCall("gdi32\SelectObject", "Ptr", r.memDC, "Ptr", r.dib, "Ptr")
+
+    emojiRenderer := r
+    CreateEmojiRenderTarget()
+    OnExit(ReleaseEmojiRenderer)
+}
+
+; Function to (re)create the device-dependent Direct2D render target and brush
+CreateEmojiRenderTarget()
+{
+    global emojiRenderer
+    r := emojiRenderer
+
+    ; D2D1_RENDER_TARGET_PROPERTIES
+    props := Buffer(28, 0)
+    NumPut("Int", 0, props, 0)      ; D2D1_RENDER_TARGET_TYPE_DEFAULT
+    NumPut("Int", 87, props, 4)     ; DXGI_FORMAT_B8G8R8A8_UNORM
+    NumPut("Int", 1, props, 8)      ; D2D1_ALPHA_MODE_PREMULTIPLIED
+    NumPut("Float", 96, props, 12)  ; dpiX (96 => 1 unit = 1 pixel)
+    NumPut("Float", 96, props, 16)  ; dpiY
+
+    ; ID2D1Factory::CreateDCRenderTarget (vtable 16)
+    ComCall(16, r.d2dFactory, "Ptr", props, "Ptr*", &target := 0)
+    r.target := target
+
+    ; ID2D1RenderTarget::SetTextAntialiasMode(GRAYSCALE) (vtable 34) - ClearType can't do alpha
+    ComCall(34, target, "Int", 2, "Int")
+
+    ; ID2D1RenderTarget::CreateSolidColorBrush (vtable 8) - required by DrawText;
+    ; color emoji layers supply their own colors
+    color := Buffer(16)
+    NumPut("Float", 1.0, "Float", 1.0, "Float", 0.0, "Float", 1.0, color)
+    ComCall(8, target, "Ptr", color, "Ptr", 0, "Ptr*", &brush := 0)
+    r.brush := brush
+}
+
+; Function to draw the banana string and push it to the layered window
+RenderBananas(text, winX, winY, scale)
+{
+    global emojiRenderer, volumeGUI
+
+    if (!emojiRenderer)
+        InitEmojiRenderer(scale)
+    r := emojiRenderer
+    if (!r.target)
+        CreateEmojiRenderTarget()
+
+    ; ID2D1DCRenderTarget::BindDC (vtable 57)
+    rc := Buffer(16, 0)
+    NumPut("Int", r.width, rc, 8)
+    NumPut("Int", r.height, rc, 12)
+    ComCall(57, r.target, "Ptr", r.memDC, "Ptr", rc)
+
+    ; Text layout box (matches the original x5 y5 w900 h90 Text control)
+    layout := Buffer(16)
+    NumPut("Float", 5 * scale, "Float", 5 * scale, "Float", 905 * scale, "Float", 95 * scale, layout)
+    clear := Buffer(16, 0)  ; fully transparent
+
+    ComCall(48, r.target, "Int")                       ; BeginDraw
+    ComCall(47, r.target, "Ptr", clear, "Int")         ; Clear
+    ComCall(27, r.target                               ; DrawText
+        , "WStr", text, "UInt", StrLen(text)
+        , "Ptr", r.textFormat, "Ptr", layout, "Ptr", r.brush
+        , "Int", 4     ; D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
+        , "Int", 0     ; DWRITE_MEASURING_MODE_NATURAL
+        , "Int")
+    hr := ComCall(49, r.target, "Ptr", 0, "Ptr", 0, "Int")  ; EndDraw
+
+    if (hr < 0)
+    {
+        ; e.g. D2DERR_RECREATE_TARGET - drop device resources, rebuild on next draw
+        ReleaseEmojiRenderTarget()
+        return
+    }
+
+    ; Composite the premultiplied-alpha bitmap onto the screen
+    ptDst := Buffer(8), size := Buffer(8), ptSrc := Buffer(8, 0)
+    NumPut("Int", winX, "Int", winY, ptDst)
+    NumPut("Int", r.width, "Int", r.height, size)
+    blend := Buffer(4)
+    NumPut("UChar", 0, "UChar", 0, "UChar", 255, "UChar", 1, blend)  ; AC_SRC_OVER, alpha 255, AC_SRC_ALPHA
+    DllCall("user32\UpdateLayeredWindow", "Ptr", volumeGUI.Hwnd, "Ptr", 0, "Ptr", ptDst, "Ptr", size
+        , "Ptr", r.memDC, "Ptr", ptSrc, "UInt", 0, "Ptr", blend, "UInt", 2)  ; ULW_ALPHA
+}
+
+; Function to release the device-dependent Direct2D resources
+ReleaseEmojiRenderTarget()
+{
+    global emojiRenderer
+    r := emojiRenderer
+    if (r.brush)
+        ObjRelease(r.brush), r.brush := 0
+    if (r.target)
+        ObjRelease(r.target), r.target := 0
+}
+
+; Function to free all renderer resources on exit
+ReleaseEmojiRenderer(*)
+{
+    global emojiRenderer
+    r := emojiRenderer
+    if (!r)
+        return
+    ReleaseEmojiRenderTarget()
+    if (r.textFormat)
+        ObjRelease(r.textFormat)
+    if (r.dwFactory)
+        ObjRelease(r.dwFactory)
+    if (r.d2dFactory)
+        ObjRelease(r.d2dFactory)
+    if (r.memDC)
+    {
+        DllCall("gdi32\SelectObject", "Ptr", r.memDC, "Ptr", r.oldBmp)
+        DllCall("gdi32\DeleteObject", "Ptr", r.dib)
+        DllCall("gdi32\DeleteDC", "Ptr", r.memDC)
+    }
+    emojiRenderer := ""
 }
 
 ; ========================================
