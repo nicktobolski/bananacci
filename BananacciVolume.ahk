@@ -18,6 +18,10 @@ global emojiRenderer := ""  ; Direct2D/DirectWrite state, created once and reuse
 ; Define volume levels - single source of truth for both control and display
 global VOLUME_LEVELS := [0, 1, 3, 5, 8, 13, 21, 32, 44, 57, 70, 83, 92, 100]
 
+; Overlay size relative to the original design (1.0 = 36pt bananas). The overlay is
+; sized from the measured banana track, so it stays centered at any value.
+global BANANA_SIZE := 0.8
+
 ; App identity
 global APP_NAME := "Bananacci Volume"
 global APP_VERSION := "dev"  ; replaced with the tag version by the release build
@@ -188,9 +192,10 @@ ShowVolumeIndicator(volume)
     
     visualBar := filledPart . emptyPart
     
-    ; Calculate position: center horizontally, 95% down vertically
+    ; Anchor point the full banana track is centered on: screen center horizontally,
+    ; 70 px above the 95% mark vertically
     xPos := A_ScreenWidth // 2  ; Center horizontally
-    yPos := Round(A_ScreenHeight * 0.95)  ; 95% down the screen
+    yPos := Round(A_ScreenHeight * 0.95) - 70  ; 95% down the screen, raised 70 px
     
     ; Show custom GUI
     ShowVolumeGUI(visualBar, xPos, yPos)
@@ -201,24 +206,21 @@ ShowVolumeIndicator(volume)
 ; (unlike the classic GDI Text control) can render color emoji fonts.
 ShowVolumeGUI(visualBar, xPos, yPos)
 {
-    global volumeGUI
+    global volumeGUI, BANANA_SIZE
 
-    ; Overlay geometry (same visual footprint as the original 910x100 GUI)
-    scale := A_ScreenDPI / 96
-    winX := xPos - 550
-    winY := yPos - 50
+    scale := A_ScreenDPI / 96 * BANANA_SIZE
 
-    ; Create GUI if it doesn't exist
+    ; Create GUI if it doesn't exist (RenderBananas sets its real size and position)
     if (!volumeGUI)
     {
         volumeGUI := Gui()
         ; E0x20 = click-through, E0x80000 = layered window (per-pixel alpha)
         volumeGUI.Opt("+AlwaysOnTop -Caption +ToolWindow +E0x20 +E0x80000")
-        volumeGUI.Show("x" . winX . " y" . winY . " NoActivate")
+        volumeGUI.Show("x" . xPos . " y" . yPos . " NoActivate")
     }
 
     ; Paint the bananas (also positions and sizes the window)
-    RenderBananas(visualBar, winX, winY, scale)
+    RenderBananas(visualBar, xPos, yPos, scale)
 
     ; Reset timer to destroy GUI after 1.5 seconds (restart on each key press)
     SetTimer(DestroyVolumeGUI, 0)  ; Stop any existing timer first
@@ -244,7 +246,7 @@ InitEmojiRenderer(scale)
     global emojiRenderer
 
     r := {d2dFactory: 0, dwFactory: 0, textFormat: 0, target: 0, brush: 0
-        , memDC: 0, dib: 0, oldBmp: 0, width: 0, height: 0, scale: scale
+        , memDC: 0, dib: 0, oldBmp: 0, width: 0, height: 0, scale: scale, trackW: 0, trackH: 0
         , bananaRT: 0, bananaBmp: 0, dc: 0, shadowFx: 0, shadowImg: 0, shadowReady: false}
 
     ; --- Factories ---
@@ -258,26 +260,21 @@ InitEmojiRenderer(scale)
     DllCall("d2d1\D2D1CreateFactory", "Int", 0, "Ptr", iidD2D, "Ptr", 0, "Ptr*", &d2dFactory := 0, "HRESULT")
     r.d2dFactory := d2dFactory
 
-    iidDW := Buffer(16)
-    DllCall("ole32\IIDFromString", "WStr", "{b859ee5a-d838-4b5b-a2e8-1adc7d93db48}", "Ptr", iidDW)
-    DllCall("dwrite\DWriteCreateFactory", "Int", 0, "Ptr", iidDW, "Ptr*", &dwFactory := 0, "HRESULT")
-    r.dwFactory := dwFactory
+    r.dwFactory := CreateDWriteFactory()
 
-    ; --- Text format: Segoe UI Emoji, 36pt (converted to pixels for this DPI) ---
-    ; IDWriteFactory::CreateTextFormat (vtable 15)
-    fontPx := 36 * A_ScreenDPI / 72
-    ComCall(15, dwFactory, "WStr", "Segoe UI Emoji", "Ptr", 0
-        , "Int", 400   ; DWRITE_FONT_WEIGHT_NORMAL
-        , "Int", 0     ; DWRITE_FONT_STYLE_NORMAL
-        , "Int", 5     ; DWRITE_FONT_STRETCH_NORMAL
-        , "Float", fontPx, "WStr", "en-us", "Ptr*", &textFormat := 0)
-    r.textFormat := textFormat
-    ComCall(5, textFormat, "Int", 1)  ; IDWriteTextFormat::SetWordWrapping(NO_WRAP)
-    ComCall(4, textFormat, "Int", 2)  ; IDWriteTextFormat::SetParagraphAlignment(CENTER)
+    ; --- Text format: Segoe UI Emoji, 36pt at BANANA_SIZE 1.0 (in pixels for this DPI) ---
+    fontPx := BananaFontPx(scale)
+    r.textFormat := CreateBananaTextFormat(r.dwFactory, fontPx)
+
+    ; --- Measure the full banana track; the window is sized to fit it exactly ---
+    track := MeasureBananaTrack(r.dwFactory, fontPx)
+    r.trackW := track.width
+    r.trackH := track.height
+    rect := ComputeOverlayRect(0, 0, r.trackW, r.trackH, scale)
 
     ; --- Off-screen 32bpp premultiplied-alpha DIB the window is painted from ---
-    r.width := Round(910 * scale)
-    r.height := Round(100 * scale)
+    r.width := rect.w
+    r.height := rect.h
     r.memDC := DllCall("gdi32\CreateCompatibleDC", "Ptr", 0, "Ptr")
     bmi := Buffer(40, 0)                       ; BITMAPINFOHEADER
     NumPut("UInt", 40, bmi, 0)                 ; biSize
@@ -292,6 +289,80 @@ InitEmojiRenderer(scale)
     emojiRenderer := r
     CreateEmojiRenderTarget()
     OnExit(ReleaseEmojiRenderer)
+}
+
+; Function to create a DirectWrite factory (caller releases it with ObjRelease)
+CreateDWriteFactory()
+{
+    DllCall("LoadLibrary", "Str", "dwrite.dll", "Ptr")  ; pinned, see InitEmojiRenderer
+    iidDW := Buffer(16)
+    DllCall("ole32\IIDFromString", "WStr", "{b859ee5a-d838-4b5b-a2e8-1adc7d93db48}", "Ptr", iidDW)
+    DllCall("dwrite\DWriteCreateFactory", "Int", 0, "Ptr", iidDW, "Ptr*", &dwFactory := 0, "HRESULT")
+    return dwFactory
+}
+
+; Function to get the banana font size in pixels: 36pt at scale 1.0 (36pt * 96/72 = 48px)
+BananaFontPx(scale)
+{
+    return 48 * scale
+}
+
+; Function to create the banana text format (caller releases it with ObjRelease)
+CreateBananaTextFormat(dwFactory, fontPx)
+{
+    ; IDWriteFactory::CreateTextFormat (vtable 15)
+    ComCall(15, dwFactory, "WStr", "Segoe UI Emoji", "Ptr", 0
+        , "Int", 400   ; DWRITE_FONT_WEIGHT_NORMAL
+        , "Int", 0     ; DWRITE_FONT_STYLE_NORMAL
+        , "Int", 5     ; DWRITE_FONT_STRETCH_NORMAL
+        , "Float", fontPx, "WStr", "en-us", "Ptr*", &textFormat := 0)
+    ComCall(5, textFormat, "Int", 1)  ; IDWriteTextFormat::SetWordWrapping(NO_WRAP)
+    ComCall(4, textFormat, "Int", 2)  ; IDWriteTextFormat::SetParagraphAlignment(CENTER)
+    return textFormat
+}
+
+; Function to measure a run of bananas with DirectWrite; returns {width, height, lines}
+; in pixels. count defaults to the full track (one banana per volume step above 0).
+MeasureBananaTrack(dwFactory, fontPx, count := "")
+{
+    global VOLUME_LEVELS
+    if (count = "")
+        count := VOLUME_LEVELS.Length - 1
+    text := ""
+    Loop count
+        text .= "🍌"
+
+    textFormat := CreateBananaTextFormat(dwFactory, fontPx)
+    try
+    {
+        ; IDWriteFactory::CreateTextLayout (vtable 18)
+        ComCall(18, dwFactory, "WStr", text, "UInt", StrLen(text), "Ptr", textFormat
+            , "Float", 100000.0, "Float", 100000.0, "Ptr*", &textLayout := 0)
+        try
+        {
+            ; IDWriteTextLayout::GetMetrics (vtable 60) -> DWRITE_TEXT_METRICS
+            metrics := Buffer(36, 0)
+            ComCall(60, textLayout, "Ptr", metrics)
+            return {width: NumGet(metrics, 8, "Float")    ; width (no trailing whitespace)
+                , height: NumGet(metrics, 16, "Float")    ; height
+                , lines: NumGet(metrics, 32, "UInt")}     ; lineCount
+        }
+        finally
+            ObjRelease(textLayout)
+    }
+    finally
+        ObjRelease(textFormat)
+}
+
+; Function to compute the overlay window rect so the full banana track is centered on
+; (anchorX, anchorY). The track is drawn left-aligned at (x + pad, y + pad), so its center
+; is x + w/2, which is anchorX to within half a pixel. Single source of truth for layout.
+ComputeOverlayRect(anchorX, anchorY, trackW, trackH, scale)
+{
+    pad := Ceil(10 * scale)  ; room for the drop shadow's blur and offset
+    w := Ceil(trackW) + 2 * pad
+    h := Ceil(trackH) + 2 * pad
+    return {x: anchorX - w // 2, y: anchorY - h // 2, w: w, h: h, pad: pad}
 }
 
 ; Function to (re)create the device-dependent Direct2D render target and brush
@@ -324,7 +395,7 @@ CreateEmojiRenderTarget()
 }
 
 ; Function to draw the banana string and push it to the layered window
-RenderBananas(text, winX, winY, scale)
+RenderBananas(text, anchorX, anchorY, scale)
 {
     global emojiRenderer, volumeGUI
 
@@ -333,6 +404,13 @@ RenderBananas(text, winX, winY, scale)
     r := emojiRenderer
     if (!r.target)
         CreateEmojiRenderTarget()
+    scale := r.scale  ; the DIB and track were sized for this scale
+
+    ; Place the window so the full banana track is centered on the anchor
+    rect := ComputeOverlayRect(anchorX, anchorY, r.trackW, r.trackH, scale)
+    if (!A_IsCompiled && Abs(rect.x + rect.pad + r.trackW / 2 - anchorX) > 1)
+        MsgBox("Banana track is off-center: center "
+            . (rect.x + rect.pad + r.trackW / 2) . " vs anchor " . anchorX, "Bananacci layout", "Icon!")
 
     ; ID2D1DCRenderTarget::BindDC (vtable 57)
     rc := Buffer(16, 0)
@@ -344,9 +422,11 @@ RenderBananas(text, winX, winY, scale)
     if (!r.shadowReady)
         CreateShadowResources(scale)
 
-    ; Text layout box (matches the original x5 y5 w900 h90 Text control)
+    ; Text layout box: exactly the measured track, inset by the shadow padding
+    ; (+1 px of width so rounding can never push the last banana onto a clipped edge)
     layout := Buffer(16)
-    NumPut("Float", 5 * scale, "Float", 5 * scale, "Float", 905 * scale, "Float", 95 * scale, layout)
+    NumPut("Float", rect.pad, "Float", rect.pad
+        , "Float", rect.pad + r.trackW + 1, "Float", rect.pad + r.trackH, layout)
     clear := Buffer(16, 0)  ; fully transparent
 
     if (r.shadowImg)
@@ -383,7 +463,7 @@ RenderBananas(text, winX, winY, scale)
 
     ; Composite the premultiplied-alpha bitmap onto the screen
     ptDst := Buffer(8), size := Buffer(8), ptSrc := Buffer(8, 0)
-    NumPut("Int", winX, "Int", winY, ptDst)
+    NumPut("Int", rect.x, "Int", rect.y, ptDst)
     NumPut("Int", r.width, "Int", r.height, size)
     blend := Buffer(4)
     NumPut("UChar", 0, "UChar", 0, "UChar", 255, "UChar", 1, blend)  ; AC_SRC_OVER, alpha 255, AC_SRC_ALPHA
@@ -577,8 +657,82 @@ ToggleStartup(itemName, *)
 }
 
 ; ========================================
+; LAYOUT SELF-TEST  (BananacciVolume /selftest; run in CI)
+; ========================================
+
+; Function to check that the full banana track is centered on screen across sizes,
+; DPIs and screen widths. Writes results to stdout; returns 0 if all pass, else 1.
+RunSelfTest()
+{
+    global VOLUME_LEVELS, BANANA_SIZE
+    bananas := VOLUME_LEVELS.Length - 1
+    failures := 0, checked := 0, skipped := 0
+    report := ""
+
+    dwFactory := CreateDWriteFactory()
+    try
+    {
+        for size in [0.5, 0.8, 1.0, 1.5, BANANA_SIZE]
+        {
+            for dpi in [96, 120, 144, 192]
+            {
+                scale := dpi / 96 * size
+                fontPx := BananaFontPx(scale)
+                track := MeasureBananaTrack(dwFactory, fontPx)
+                one := MeasureBananaTrack(dwFactory, fontPx, 1)
+
+                for screenW in [1280, 1920, 2560, 3840]
+                {
+                    screenH := screenW * 9 // 16
+                    label := Format("size={} dpi={} screen={}x{}", size, dpi, screenW, screenH)
+
+                    ; Same anchor formula as ShowVolumeIndicator
+                    xPos := screenW // 2
+                    yPos := Round(screenH * 0.95) - 70
+                    rect := ComputeOverlayRect(xPos, yPos, track.width, track.height, scale)
+                    if (rect.w > screenW)
+                    {
+                        skipped++  ; too big for this screen at all; not a centering question
+                        continue
+                    }
+                    checked++
+
+                    errs := []
+                    trackCenter := rect.x + rect.pad + track.width / 2
+                    if (Abs(trackCenter - screenW / 2) > 1)
+                        errs.Push(Format("track center {:.2f} != screen center {}", trackCenter, screenW / 2))
+                    if (rect.x < 0 || rect.x + rect.w > screenW)
+                        errs.Push(Format("overlay x={} w={} leaves the screen", rect.x, rect.w))
+                    if (rect.y < 0 || rect.y + rect.h > screenH)
+                        errs.Push(Format("overlay y={} h={} leaves the screen", rect.y, rect.h))
+                    if (track.lines != 1 || track.width <= 0)
+                        errs.Push(Format("track measured as {} line(s), width {:.2f}", track.lines, track.width))
+                    if (Abs(track.width - bananas * one.width) > bananas * 0.5)
+                        errs.Push(Format("track width {:.2f} != {} x banana width {:.2f}", track.width, bananas, one.width))
+
+                    for err in errs
+                        report .= "FAIL " . label . ": " . err . "`n"
+                    if (errs.Length)
+                        failures++
+                }
+            }
+        }
+    }
+    finally
+        ObjRelease(dwFactory)
+
+    report .= Format("Layout self-test: {} checked, {} failed, {} skipped (overlay wider than screen)`n"
+        , checked, failures, skipped)
+    FileAppend(report, "*", "UTF-8")
+    return (failures || !checked) ? 1 : 0
+}
+
+; ========================================
 ; INITIALIZATION
 ; ========================================
+
+if (HasArg("/selftest"))
+    ExitApp(RunSelfTest())
 
 SetupTrayMenu()
 

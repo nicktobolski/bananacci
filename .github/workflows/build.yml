@@ -44,6 +44,15 @@ jobs:
           icon: assets/icon.ico
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # Fail the build if the bananas aren't centered on screen (see RunSelfTest)
+      - name: Layout self-test
+        shell: pwsh
+        run: |
+          $p = Start-Process "$env:OUT_DIR\$env:APP_NAME.exe" -ArgumentList '/selftest' `
+                 -Wait -PassThru -RedirectStandardOutput selftest.txt
+          Get-Content selftest.txt
+          exit $p.ExitCode
+
       # Branch/PR refs can contain slashes (e.g. "2/merge"), which break file names
       - name: Compute file-safe ref name
         shell: pwsh
