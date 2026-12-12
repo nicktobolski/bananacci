@@ -56,10 +56,6 @@ Name: "{userstartup}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 [Run]
 Filename: "{app}\{#AppExe}"; Parameters: "{code:LaunchParams}"; Flags: nowait skipifsilent
 
-[UninstallRun]
-; Ask the running copy to exit so its files can be removed
-Filename: "{app}\{#AppExe}"; Parameters: "/quit"; Flags: waituntilterminated skipifdoesntexist; RunOnceId: "QuitApp"
-
 [UninstallDelete]
 ; The tray menu may have (re)created this shortcut after install
 Type: files; Name: "{userstartup}\{#AppName}.lnk"
@@ -89,14 +85,41 @@ begin
     Result := '/updated';
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+const
+  WM_CLOSE = $0010;
+
+// Politely ask a running copy to exit, waiting at most 5 seconds. The app is an
+// AutoHotkey program whose hidden main window is titled with the exe's full path.
+// Never launches anything and never blocks, so setup can't hang here; if the app
+// is somehow still running, Restart Manager (CloseApplications) takes over.
+procedure CloseRunningApp();
 var
-  ExePath: String;
-  ResultCode: Integer;
+  Wnd: HWND;
+  Waited: Integer;
 begin
-  // Ask a running copy to exit on its own, so no "close applications" page appears
-  ExePath := ExpandConstant('{app}\{#AppExe}');
-  if FileExists(ExePath) then
-    Exec(ExePath, '/quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Wnd := FindWindowByWindowName(ExpandConstant('{app}\{#AppExe}'));
+  if Wnd = 0 then
+    Exit;
+  if not PostMessage(Wnd, WM_CLOSE, 0, 0) then
+    Exit;
+  Waited := 0;
+  while (FindWindowByWindowName(ExpandConstant('{app}\{#AppExe}')) <> 0) and (Waited < 5000) do
+  begin
+    Sleep(100);
+    Waited := Waited + 100;
+  end;
+  Sleep(300);  // let the process release the exe file
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  CloseRunningApp();
   Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  // After the user confirms, before any files are removed
+  if CurUninstallStep = usUninstall then
+    CloseRunningApp();
 end;

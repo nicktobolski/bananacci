@@ -580,11 +580,6 @@ ToggleStartup(itemName, *)
 ; INITIALIZATION
 ; ========================================
 
-; /quit is used by the installer to close a running copy before updating or uninstalling.
-; #SingleInstance Force has already replaced any running instance; now just exit.
-if (HasArg("/quit"))
-    ExitApp()
-
 SetupTrayMenu()
 
 if (HasArg("/installed"))
