@@ -238,7 +238,8 @@ InitEmojiRenderer(scale)
     global emojiRenderer
 
     r := {d2dFactory: 0, dwFactory: 0, textFormat: 0, target: 0, brush: 0
-        , memDC: 0, dib: 0, oldBmp: 0, width: 0, height: 0, scale: scale}
+        , memDC: 0, dib: 0, oldBmp: 0, width: 0, height: 0, scale: scale
+        , bananaRT: 0, bananaBmp: 0, dc: 0, shadowFx: 0, shadowImg: 0, shadowReady: false}
 
     ; --- Factories ---
     ; Pin the DLLs: DllCall would otherwise unload them after each call,
@@ -333,20 +334,39 @@ RenderBananas(text, winX, winY, scale)
     NumPut("Int", r.height, rc, 12)
     ComCall(57, r.target, "Ptr", r.memDC, "Ptr", rc)
 
+    ; Shadow resources need the bound target's size, so create them after BindDC
+    if (!r.shadowReady)
+        CreateShadowResources(scale)
+
     ; Text layout box (matches the original x5 y5 w900 h90 Text control)
     layout := Buffer(16)
     NumPut("Float", 5 * scale, "Float", 5 * scale, "Float", 905 * scale, "Float", 95 * scale, layout)
     clear := Buffer(16, 0)  ; fully transparent
 
-    ComCall(48, r.target, "Int")                       ; BeginDraw
-    ComCall(47, r.target, "Ptr", clear, "Int")         ; Clear
-    ComCall(27, r.target                               ; DrawText
-        , "WStr", text, "UInt", StrLen(text)
-        , "Ptr", r.textFormat, "Ptr", layout, "Ptr", r.brush
-        , "Int", 4     ; D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
-        , "Int", 0     ; DWRITE_MEASURING_MODE_NATURAL
-        , "Int")
-    hr := ComCall(49, r.target, "Ptr", 0, "Ptr", 0, "Int")  ; EndDraw
+    if (r.shadowImg)
+    {
+        ; 1) Draw the color bananas into an off-screen bitmap
+        hr := DrawBananaText(r.bananaRT, text, layout, clear)
+
+        ; 2) Composite: blurred shadow (offset down), then the bananas on top
+        offset := Buffer(8)
+        NumPut("Float", 0, "Float", 1.5 * scale, offset)
+        ComCall(48, r.target, "Int")                                   ; BeginDraw
+        ComCall(47, r.target, "Ptr", clear, "Int")                     ; Clear
+        ComCall(83, r.dc, "Ptr", r.shadowImg, "Ptr", offset, "Ptr", 0  ; ID2D1DeviceContext::DrawImage
+            , "Int", 1     ; D2D1_INTERPOLATION_MODE_LINEAR
+            , "Int", 0     ; D2D1_COMPOSITE_MODE_SOURCE_OVER
+            , "Int")
+        ComCall(26, r.target, "Ptr", r.bananaBmp, "Ptr", 0             ; DrawBitmap (1:1)
+            , "Float", 1.0, "Int", 0, "Ptr", 0, "Int")
+        hr2 := ComCall(49, r.target, "Ptr", 0, "Ptr", 0, "Int")        ; EndDraw
+        hr := hr < 0 ? hr : hr2
+    }
+    else
+    {
+        ; No shadow support (pre-Windows 8): draw the bananas directly
+        hr := DrawBananaText(r.target, text, layout, clear)
+    }
 
     if (hr < 0)
     {
@@ -365,11 +385,88 @@ RenderBananas(text, winX, winY, scale)
         , "Ptr", r.memDC, "Ptr", ptSrc, "UInt", 0, "Ptr", blend, "UInt", 2)  ; ULW_ALPHA
 }
 
+; Function to draw the banana string into a render target; returns EndDraw's HRESULT
+DrawBananaText(target, text, layout, clear)
+{
+    global emojiRenderer
+    ComCall(48, target, "Int")                         ; BeginDraw
+    ComCall(47, target, "Ptr", clear, "Int")           ; Clear
+    ComCall(27, target                                 ; DrawText
+        , "WStr", text, "UInt", StrLen(text)
+        , "Ptr", emojiRenderer.textFormat, "Ptr", layout, "Ptr", emojiRenderer.brush
+        , "Int", 4    ; D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
+        , "Int", 0    ; DWRITE_MEASURING_MODE_NATURAL
+        , "Int")
+    return ComCall(49, target, "Ptr", 0, "Ptr", 0, "Int")  ; EndDraw
+}
+
+; Function to create the off-screen banana bitmap and the Direct2D shadow effect.
+; Needs ID2D1DeviceContext (Windows 8+); if unavailable the shadow is skipped.
+CreateShadowResources(scale)
+{
+    global emojiRenderer
+    r := emojiRenderer
+    r.shadowReady := true
+
+    try
+    {
+        ; QueryInterface the render target for ID2D1DeviceContext
+        iid := Buffer(16)
+        DllCall("ole32\IIDFromString", "WStr", "{e8f7fe7a-191c-466d-ad95-975678bda998}", "Ptr", iid)
+        ComCall(0, r.target, "Ptr", iid, "Ptr*", &dc := 0)
+        r.dc := dc
+
+        ; Off-screen render target the same size as the window (CreateCompatibleRenderTarget, vtable 12)
+        ComCall(12, r.target, "Ptr", 0, "Ptr", 0, "Ptr", 0, "Int", 0, "Ptr*", &brt := 0)
+        r.bananaRT := brt
+        ComCall(34, brt, "Int", 2, "Int")                  ; SetTextAntialiasMode(GRAYSCALE)
+        ComCall(57, brt, "Ptr*", &bmp := 0)                ; ID2D1BitmapRenderTarget::GetBitmap
+        r.bananaBmp := bmp
+
+        ; Shadow effect (CreateEffect, vtable 63)
+        clsid := Buffer(16)
+        DllCall("ole32\IIDFromString", "WStr", "{C67EA361-1863-4e69-89DB-695D3E9A5B6B}", "Ptr", clsid)
+        ComCall(63, dc, "Ptr", clsid, "Ptr*", &fx := 0)
+        r.shadowFx := fx
+
+        ; Very subtle: small blur, low-opacity black
+        blur := Buffer(4)
+        NumPut("Float", 2.5 * scale, blur)
+        ComCall(9, fx, "UInt", 0, "Int", 5, "Ptr", blur, "UInt", 4)    ; SetValue(BLUR_STANDARD_DEVIATION, FLOAT)
+        shadowColor := Buffer(16)
+        NumPut("Float", 0, "Float", 0, "Float", 0, "Float", 0.3, shadowColor)
+        ComCall(9, fx, "UInt", 1, "Int", 8, "Ptr", shadowColor, "UInt", 16)  ; SetValue(COLOR, VECTOR4)
+
+        ComCall(14, fx, "UInt", 0, "Ptr", bmp, "Int", 1, "Int")        ; SetInput(0, bananaBmp)
+        ComCall(18, fx, "Ptr*", &img := 0, "Int")                      ; GetOutput
+        r.shadowImg := img
+    }
+    catch
+    {
+        ReleaseShadowResources()
+        r.shadowReady := true  ; don't retry every frame
+    }
+}
+
+; Function to release the shadow resources
+ReleaseShadowResources()
+{
+    global emojiRenderer
+    r := emojiRenderer
+    for name in ["shadowImg", "shadowFx", "bananaBmp", "bananaRT", "dc"]
+    {
+        if (r.%name%)
+            ObjRelease(r.%name%), r.%name% := 0
+    }
+    r.shadowReady := false
+}
+
 ; Function to release the device-dependent Direct2D resources
 ReleaseEmojiRenderTarget()
 {
     global emojiRenderer
     r := emojiRenderer
+    ReleaseShadowResources()
     if (r.brush)
         ObjRelease(r.brush), r.brush := 0
     if (r.target)
