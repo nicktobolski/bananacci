@@ -30,21 +30,24 @@ Ever tried to find the perfect volume on a powerful audio system, only to discov
 - **🔊 Auto-Unmute**: Automatically unmutes when you increase from 0%
 - **⚡ Rapid Response**: Hold down volume keys for quick adjustments
 - **🍌 Transparent Display**: Clean, modern interface that doesn't interfere with your work
-- **🚀 Standalone Executable**: No other installation necessary
+- **🚀 One-Click Install**: Download one file, double-click, done. No admin rights or extra software needed
+- **🔁 Starts with Windows**: On by default; toggle it from the tray icon's right-click menu
 
 ## 🚀🚀 Quick Start
 
 ### For Everyone (Recommended)
 
-1. **Download the latest release**:
-   - Go to the [Releases](https://github.com/nicktobolski/bananacci/releases) page
-   - Download `BananacciVolume-vX.X.X.zip` (latest version)
-   - Extract the ZIP file
+1. **[Download BananacciVolume-Setup.exe](https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe)**
 
-2. **Run the executable**:
-   - Double-click `BananacciVolume.exe`
-   - You'll see your current volume displayed as bananas
-   - Use your volume keys to test it
+2. **Double-click it.** That's it: no setup screens and no admin rights needed. Bananacci installs, adds itself to the Start menu, starts with Windows from now on, and launches right away. Press your volume keys to see the bananas.
+
+> **"Windows protected your PC"?** Windows shows this the first time you run a new app that isn't code-signed. Click **More info** → **Run anyway**. You only need to do this once.
+
+To update, download and run the latest installer the same way; your settings are kept.
+
+Prefer not to install anything? Download the `BananacciVolume-vX.X.X.zip` from the [Releases](https://github.com/nicktobolski/bananacci/releases) page instead, extract it, and run `BananacciVolume.exe` from wherever you like.
+
+> **Set up an older version by hand?** If you made your own startup shortcut for a previous version, delete it (press `Win+R`, type `shell:startup`) so Bananacci doesn't start twice.
 
 ### For Developers
 
@@ -63,6 +66,10 @@ Ever tried to find the perfect volume on a powerful audio system, only to discov
 - **Volume Up Key**: Increase volume (shows more bananas)
 - **Volume Down Key**: Decrease volume (shows fewer bananas)
 - **Hold Keys**: Rapidly adjust volume by holding down the keys
+- **Right-click the tray icon** (bottom-right of the taskbar) for:
+  - **Start with Windows**: check or uncheck to control whether Bananacci launches when you sign in
+  - **Uninstall...**: removes Bananacci completely (it's also listed under **Settings › Apps**)
+  - **Exit**: closes Bananacci until you open it again from the Start menu
 
 ## 📊 Volume Levels
 
@@ -93,7 +100,8 @@ Ever tried to find the perfect volume on a powerful audio system, only to discov
 
 ### Executable won't run
 - Make sure you're on Windows 10/11
-- Right-click the file and select "Run as administrator"
+- If you see "Windows protected your PC", click **More info** → **Run anyway**
+- If your browser blocks the download, choose **Keep** from its downloads list
 - Check Windows Defender isn't blocking it
 
 ### Volume keys not working
@@ -118,20 +126,15 @@ Want to customize the appearance? You'll need to modify the source code and reco
 2. **Install AutoHotkey v2** for compilation
 3. **Use the compiler**: `Ahk2Exe.exe /in BananacciVolume.ahk /out BananacciVolume.exe`
 
-### Change Banana Color
+### Change Banana Size
+In `InitEmojiRenderer()`:
 ```autohotkey
-volumeTextControl := volumeGUI.Add("Text", "x5 y5 w900 h90 cFFFF00 Left", visualBar)
+fontPx := 36 * A_ScreenDPI / 72
 ```
-Change `cFFFF00` to:
-- `cFF0000` for red bananas
-- `c00FF00` for green bananas
-- `c0000FF` for blue bananas
+Change `36` to `28` for smaller or `48` for larger bananas (you may also need to widen the overlay: `910` / `100` in the same function).
 
-### Change Font Size
-```autohotkey
-volumeTextControl.SetFont("s48")
-```
-Change `s48` to `s36` for smaller or `s60` for larger bananas.
+### Change the Drop Shadow
+In `CreateShadowResources()`, `2.5 * scale` is the blur and `0.3` (in `shadowColor`) is the opacity.
 
 ### Change Display Position
 ```autohotkey
@@ -141,7 +144,16 @@ Change `0.95` to `0.5` for center screen or `0.1` for top of screen.
 
 ## 📝 Version History
 
+### v1.2.0
+- **One-click installer** (`BananacciVolume-Setup.exe`): per-user, no admin rights, no setup screens; adds a Start menu shortcut and a Settings › Apps entry
+- **Start with Windows** on by default, toggled from the tray icon's right-click menu
+- **Uninstall** from the tray menu or Settings › Apps
+- Running a newer installer updates in place and keeps your Start-with-Windows choice
+- Portable ZIP still available for people who'd rather not install
+
 ### v1.1.0
+- **Full-color banana emoji** rendered with Direct2D, with clean transparent edges
+- Subtle drop shadow behind the bananas
 - **Standalone executable** - no AutoHotkey installation required
 - Improved startup experience - shows current volume immediately
 - Better GitHub Actions workflow with automatic compilation
@@ -176,8 +188,9 @@ Change `0.95` to `0.5` for center screen or `0.1` for top of screen.
 
 The project uses GitHub Actions to automatically:
 - Compile the .ahk file to .exe
-- Create releases with proper versioning
-- Generate installers and ZIP packages
+- Create releases with proper versioning (push a tag like `v1.2.0`)
+- Build the one-click installer from `installer/BananacciVolume.iss` with [Inno Setup](https://jrsoftware.org/isinfo.php)
+- Attach `BananacciVolume-Setup.exe` and a portable ZIP to each release
 
 ## 🤝 Contributing
 

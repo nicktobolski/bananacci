@@ -1,4 +1,5 @@
 #Requires AutoHotkey v2.0
+#SingleInstance Force  ; relaunching (Start menu, update, uninstall) silently replaces the running copy
 
 ; ========================================
 ; BANANACCI VOLUME - VOLUME CONTROL PACKAGE
@@ -16,6 +17,11 @@ global emojiRenderer := ""  ; Direct2D/DirectWrite state, created once and reuse
 
 ; Define volume levels - single source of truth for both control and display
 global VOLUME_LEVELS := [0, 1, 3, 5, 8, 13, 21, 32, 44, 57, 70, 83, 92, 100]
+
+; App identity
+global APP_NAME := "Bananacci Volume"
+global APP_VERSION := "dev"  ; replaced with the tag version by the release build
+global STARTUP_LNK := A_Startup . "\Bananacci Volume.lnk"
 
 ; ========================================
 ; VOLUME CONTROL HOTKEYS
@@ -497,8 +503,89 @@ ReleaseEmojiRenderer(*)
 }
 
 ; ========================================
+; COMMAND LINE
+; ========================================
+
+; Function to check for a command-line switch such as /installed
+HasArg(name)
+{
+    for arg in A_Args
+        if (arg = name)
+            return true
+    return false
+}
+
+; ========================================
+; START WITH WINDOWS + TRAY MENU
+; ========================================
+; Installing, updating and uninstalling are handled by the standard
+; BananacciVolume-Setup.exe installer (installer/BananacciVolume.iss).
+
+; Function to check whether the app starts at sign-in
+IsStartupEnabled()
+{
+    global STARTUP_LNK
+    return FileExist(STARTUP_LNK) != ""
+}
+
+; Function to turn start-at-sign-in on or off (a shortcut in the user's Startup folder,
+; the same one the installer creates). Only ever changed by the user's own click.
+SetStartup(enable)
+{
+    global STARTUP_LNK
+    if (enable)
+        FileCreateShortcut(A_ScriptFullPath, STARTUP_LNK, A_ScriptDir)
+    else
+        try FileDelete(STARTUP_LNK)
+}
+
+; Function to build the tray icon's right-click menu
+SetupTrayMenu()
+{
+    global APP_NAME, APP_VERSION
+    A_IconTip := APP_NAME
+    tray := A_TrayMenu
+    tray.Delete()  ; replace AutoHotkey's default items
+
+    tray.Add(APP_NAME . " " . APP_VERSION, (*) => 0)
+    tray.Disable("1&")
+    tray.Add()
+    tray.Add("Start with Windows", ToggleStartup)
+    if (IsStartupEnabled())
+        tray.Check("Start with Windows")
+    if (FileExist(UninstallerPath()))
+        tray.Add("Uninstall...", (*) => Run('"' . UninstallerPath() . '"'))
+    tray.Add()
+    tray.Add("Exit", (*) => ExitApp())
+}
+
+; Function returning the path of the installer's uninstaller next to the exe
+UninstallerPath()
+{
+    return A_ScriptDir . "\unins000.exe"
+}
+
+; Function called by the tray menu's "Start with Windows" item
+ToggleStartup(itemName, *)
+{
+    enable := !IsStartupEnabled()
+    SetStartup(enable)
+    if (enable)
+        A_TrayMenu.Check(itemName)
+    else
+        A_TrayMenu.Uncheck(itemName)
+}
+
+; ========================================
 ; INITIALIZATION
 ; ========================================
+
+SetupTrayMenu()
+
+if (HasArg("/installed"))
+    TrayTip("Installed! " . APP_NAME . " will start with Windows.`nRight-click the tray icon for options.", APP_NAME)
+else if (HasArg("/updated"))
+    TrayTip("Updated to " . APP_VERSION . ".", APP_NAME)
 
 ; Show current volume as bananas on startup
 ShowCurrentVolumeOnStartup()
