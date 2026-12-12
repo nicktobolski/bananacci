@@ -22,6 +22,13 @@ global VOLUME_LEVELS := [0, 1, 3, 5, 8, 13, 21, 32, 44, 57, 70, 83, 92, 100]
 ; sized from the measured banana track, so it stays centered at any value.
 global BANANA_SIZE := 0.8
 
+; Gap (in 96-DPI pixels) between the bottom of the overlay and the top of whatever is
+; visible at the bottom of the screen: the taskbar when it's shown, else the screen edge.
+; While the overlay is up it follows an auto-hide taskbar sliding in and out.
+global OVERLAY_GAP := 36
+global overlayAnchorX := 0   ; current (animated) anchor the banana track is centered on
+global overlayAnchorY := 0
+
 ; App identity
 global APP_NAME := "Bananacci Volume"
 global APP_VERSION := "dev"  ; replaced with the tag version by the release build
@@ -192,35 +199,36 @@ ShowVolumeIndicator(volume)
     
     visualBar := filledPart . emptyPart
     
-    ; Anchor point the full banana track is centered on: screen center horizontally,
-    ; 70 px above the 95% mark vertically
-    xPos := A_ScreenWidth // 2  ; Center horizontally
-    yPos := Round(A_ScreenHeight * 0.95) - 70  ; 95% down the screen, raised 70 px
-    
-    ; Show custom GUI
-    ShowVolumeGUI(visualBar, xPos, yPos)
+    ; Show custom GUI, centered horizontally (vertical position follows the taskbar)
+    ShowVolumeGUI(visualBar, A_ScreenWidth // 2)
 }
 
 ; Function to show custom volume GUI with full-color bananas
 ; Uses a per-pixel-alpha layered window painted by Direct2D/DirectWrite, which
 ; (unlike the classic GDI Text control) can render color emoji fonts.
-ShowVolumeGUI(visualBar, xPos, yPos)
+ShowVolumeGUI(visualBar, xPos)
 {
-    global volumeGUI, BANANA_SIZE
+    global volumeGUI, emojiRenderer, BANANA_SIZE, overlayAnchorX, overlayAnchorY
 
     scale := A_ScreenDPI / 96 * BANANA_SIZE
+    if (!emojiRenderer)
+        InitEmojiRenderer(scale)  ; needed first: the overlay's height sets its anchor
 
     ; Create GUI if it doesn't exist (RenderBananas sets its real size and position)
     if (!volumeGUI)
     {
+        ; Appear right where we belong; afterwards FollowTaskbar animates any changes
+        overlayAnchorY := OverlayTargetAnchorY()
         volumeGUI := Gui()
         ; E0x20 = click-through, E0x80000 = layered window (per-pixel alpha)
         volumeGUI.Opt("+AlwaysOnTop -Caption +ToolWindow +E0x20 +E0x80000")
-        volumeGUI.Show("x" . xPos . " y" . yPos . " NoActivate")
+        volumeGUI.Show("x" . xPos . " y" . Round(overlayAnchorY) . " NoActivate")
+        SetTimer(FollowTaskbar, 16)
     }
+    overlayAnchorX := xPos
 
     ; Paint the bananas (also positions and sizes the window)
-    RenderBananas(visualBar, xPos, yPos, scale)
+    RenderBananas(visualBar, xPos, Round(overlayAnchorY), scale)
 
     ; Reset timer to destroy GUI after 1.5 seconds (restart on each key press)
     SetTimer(DestroyVolumeGUI, 0)  ; Stop any existing timer first
@@ -231,9 +239,66 @@ ShowVolumeGUI(visualBar, xPos, yPos)
 DestroyVolumeGUI()
 {
     global volumeGUI
+    SetTimer(FollowTaskbar, 0)
     try
         volumeGUI.Destroy()
     volumeGUI := ""
+}
+
+; ========================================
+; TASKBAR-AWARE POSITIONING
+; ========================================
+
+; Function to get the y of the top of whatever is visible at the bottom of the primary
+; screen: the taskbar's top edge while it's on screen (including mid-slide for an
+; auto-hide taskbar), or the screen's bottom edge when it's hidden or not at the bottom.
+TaskbarVisibleTop()
+{
+    try
+        WinGetPos(, &y, &w, &h, "ahk_class Shell_TrayWnd")
+    catch
+        return A_ScreenHeight  ; no taskbar (e.g. Explorer restarting)
+    if (w < h || y + h / 2 < A_ScreenHeight / 2)
+        return A_ScreenHeight  ; vertical or top taskbar: nothing to dodge at the bottom
+    return Max(0, Min(y, A_ScreenHeight))  ; a hidden auto-hide taskbar leaves ~2 px
+}
+
+; Function to compute the anchor y so the overlay's bottom edge sits OVERLAY_GAP
+; (DPI-scaled) above visibleTop. Pairs with ComputeOverlayRect's y := anchorY - h // 2.
+ComputeAnchorY(visibleTop, overlayH, dpi)
+{
+    global OVERLAY_GAP
+    return visibleTop - Round(OVERLAY_GAP * dpi / 96) - (overlayH - overlayH // 2)
+}
+
+; Function to get where the overlay's anchor should be right now
+OverlayTargetAnchorY()
+{
+    global emojiRenderer
+    return ComputeAnchorY(TaskbarVisibleTop(), emojiRenderer.height, A_ScreenDPI)
+}
+
+; Timer (~60 Hz while the overlay is up): ease the overlay toward its target so it
+; slides along when an auto-hide taskbar appears or disappears
+FollowTaskbar()
+{
+    global volumeGUI, emojiRenderer, overlayAnchorX, overlayAnchorY
+    if (!volumeGUI || !emojiRenderer)
+    {
+        SetTimer(FollowTaskbar, 0)
+        return
+    }
+
+    diff := OverlayTargetAnchorY() - overlayAnchorY
+    if (diff = 0)
+        return
+    overlayAnchorY := Abs(diff) < 1 ? overlayAnchorY + diff : overlayAnchorY + diff * 0.3
+
+    ; Move only (no repaint): SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+    r := emojiRenderer
+    rect := ComputeOverlayRect(overlayAnchorX, Round(overlayAnchorY), r.trackW, r.trackH, r.scale)
+    DllCall("user32\SetWindowPos", "Ptr", volumeGUI.Hwnd, "Ptr", 0
+        , "Int", rect.x, "Int", rect.y, "Int", 0, "Int", 0, "UInt", 0x15)
 }
 
 ; ========================================
@@ -661,10 +726,11 @@ ToggleStartup(itemName, *)
 ; ========================================
 
 ; Function to check that the full banana track is centered on screen across sizes,
-; DPIs and screen widths. Writes results to stdout; returns 0 if all pass, else 1.
+; DPIs, screen widths and taskbar states (shown or auto-hidden).
+; Writes results to stdout; returns 0 if all pass, else 1.
 RunSelfTest()
 {
-    global VOLUME_LEVELS, BANANA_SIZE
+    global VOLUME_LEVELS, BANANA_SIZE, OVERLAY_GAP
     bananas := VOLUME_LEVELS.Length - 1
     failures := 0, checked := 0, skipped := 0
     report := ""
@@ -681,39 +747,54 @@ RunSelfTest()
                 track := MeasureBananaTrack(dwFactory, fontPx)
                 one := MeasureBananaTrack(dwFactory, fontPx, 1)
 
+                overlayH := ComputeOverlayRect(0, 0, track.width, track.height, scale).h
+                gap := Round(OVERLAY_GAP * dpi / 96)
+                taskbarH := Round(48 * dpi / 96)
+
                 for screenW in [1280, 1920, 2560, 3840]
                 {
                     screenH := screenW * 9 // 16
-                    label := Format("size={} dpi={} screen={}x{}", size, dpi, screenW, screenH)
+                    shownAnchor := ComputeAnchorY(screenH - taskbarH, overlayH, dpi)
+                    hiddenAnchor := ComputeAnchorY(screenH - 2, overlayH, dpi)  ; auto-hide leaves ~2 px
 
-                    ; Same anchor formula as ShowVolumeIndicator
-                    xPos := screenW // 2
-                    yPos := Round(screenH * 0.95) - 70
-                    rect := ComputeOverlayRect(xPos, yPos, track.width, track.height, scale)
-                    if (rect.w > screenW)
+                    for taskbar in ["shown", "hidden"]
                     {
-                        skipped++  ; too big for this screen at all; not a centering question
-                        continue
+                        label := Format("size={} dpi={} screen={}x{} taskbar={}", size, dpi, screenW, screenH, taskbar)
+
+                        ; Same anchor formulas as ShowVolumeGUI / OverlayTargetAnchorY
+                        xPos := screenW // 2
+                        visibleTop := taskbar = "shown" ? screenH - taskbarH : screenH - 2
+                        yPos := ComputeAnchorY(visibleTop, overlayH, dpi)
+                        rect := ComputeOverlayRect(xPos, yPos, track.width, track.height, scale)
+                        if (rect.w > screenW)
+                        {
+                            skipped++  ; too big for this screen at all; not a centering question
+                            continue
+                        }
+                        checked++
+
+                        errs := []
+                        if (rect.y + rect.h != visibleTop - gap)
+                            errs.Push(Format("overlay bottom {} != visible top {} - gap {}", rect.y + rect.h, visibleTop, gap))
+                        if (hiddenAnchor - shownAnchor != taskbarH - 2)
+                            errs.Push(Format("hiding the taskbar moves the overlay {} px, expected {}", hiddenAnchor - shownAnchor, taskbarH - 2))
+                        trackCenter := rect.x + rect.pad + track.width / 2
+                        if (Abs(trackCenter - screenW / 2) > 1)
+                            errs.Push(Format("track center {:.2f} != screen center {}", trackCenter, screenW / 2))
+                        if (rect.x < 0 || rect.x + rect.w > screenW)
+                            errs.Push(Format("overlay x={} w={} leaves the screen", rect.x, rect.w))
+                        if (rect.y < 0 || rect.y + rect.h > screenH)
+                            errs.Push(Format("overlay y={} h={} leaves the screen", rect.y, rect.h))
+                        if (track.lines != 1 || track.width <= 0)
+                            errs.Push(Format("track measured as {} line(s), width {:.2f}", track.lines, track.width))
+                        if (Abs(track.width - bananas * one.width) > bananas * 0.5)
+                            errs.Push(Format("track width {:.2f} != {} x banana width {:.2f}", track.width, bananas, one.width))
+
+                        for err in errs
+                            report .= "FAIL " . label . ": " . err . "`n"
+                        if (errs.Length)
+                            failures++
                     }
-                    checked++
-
-                    errs := []
-                    trackCenter := rect.x + rect.pad + track.width / 2
-                    if (Abs(trackCenter - screenW / 2) > 1)
-                        errs.Push(Format("track center {:.2f} != screen center {}", trackCenter, screenW / 2))
-                    if (rect.x < 0 || rect.x + rect.w > screenW)
-                        errs.Push(Format("overlay x={} w={} leaves the screen", rect.x, rect.w))
-                    if (rect.y < 0 || rect.y + rect.h > screenH)
-                        errs.Push(Format("overlay y={} h={} leaves the screen", rect.y, rect.h))
-                    if (track.lines != 1 || track.width <= 0)
-                        errs.Push(Format("track measured as {} line(s), width {:.2f}", track.lines, track.width))
-                    if (Abs(track.width - bananas * one.width) > bananas * 0.5)
-                        errs.Push(Format("track width {:.2f} != {} x banana width {:.2f}", track.width, bananas, one.width))
-
-                    for err in errs
-                        report .= "FAIL " . label . ": " . err . "`n"
-                    if (errs.Length)
-                        failures++
                 }
             }
         }
