@@ -1,4 +1,5 @@
 #Requires AutoHotkey v2.0
+#SingleInstance Force  ; relaunching (Start menu, update, uninstall) silently replaces the running copy
 
 ; ========================================
 ; BANANACCI VOLUME - VOLUME CONTROL PACKAGE
@@ -16,6 +17,16 @@ global emojiRenderer := ""  ; Direct2D/DirectWrite state, created once and reuse
 
 ; Define volume levels - single source of truth for both control and display
 global VOLUME_LEVELS := [0, 1, 3, 5, 8, 13, 21, 32, 44, 57, 70, 83, 92, 100]
+
+; App identity and install locations (per-user, no admin rights needed)
+global APP_NAME := "Bananacci Volume"
+global APP_VERSION := "dev"  ; replaced with the tag version by the release build
+global EXE_NAME := "BananacciVolume.exe"
+global INSTALL_DIR := EnvGet("LOCALAPPDATA") . "\Programs\Bananacci Volume"
+global INSTALL_EXE := INSTALL_DIR . "\" . EXE_NAME
+global STARTUP_LNK := A_Startup . "\Bananacci Volume.lnk"
+global START_MENU_LNK := A_Programs . "\Bananacci Volume.lnk"
+global UNINSTALL_KEY := "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\BananacciVolume"
 
 ; ========================================
 ; VOLUME CONTROL HOTKEYS
@@ -497,8 +508,225 @@ ReleaseEmojiRenderer(*)
 }
 
 ; ========================================
+; INSTALL / UNINSTALL
+; ========================================
+
+; Function to check whether this copy is the installed one
+IsRunningInstalled()
+{
+    global INSTALL_EXE
+    return (A_ScriptFullPath = INSTALL_EXE)  ; case-insensitive
+}
+
+; Function to check for a command-line switch such as /installed
+HasArg(name)
+{
+    for arg in A_Args
+        if (arg = name)
+            return true
+    return false
+}
+
+; Function to install (or update) this exe into the per-user install folder and
+; relaunch from there. Runs when the downloaded exe is opened from anywhere else.
+InstallAndRelaunch()
+{
+    global APP_NAME, INSTALL_DIR, INSTALL_EXE, START_MENU_LNK
+
+    firstInstall := !FileExist(INSTALL_EXE)
+
+    ; Stop any running copy (installed or an older manual setup) so it can be replaced
+    CloseOtherInstances()
+
+    ; Copy ourselves into place (retry briefly in case the old exe is still unlocking)
+    copied := false
+    try DirCreate(INSTALL_DIR)
+    Loop 20
+    {
+        try
+        {
+            FileCopy(A_ScriptFullPath, INSTALL_EXE, true)
+            copied := true
+            break
+        }
+        Sleep(250)
+    }
+    if (!copied)
+    {
+        MsgBox("Couldn't install " . APP_NAME . " to:`n" . INSTALL_DIR, APP_NAME, "IconX")
+        ExitApp()
+    }
+
+    ; Drop the "downloaded from the internet" mark so Windows doesn't warn on every launch
+    DllCall("DeleteFileW", "Str", INSTALL_EXE . ":Zone.Identifier")
+
+    FileCreateShortcut(INSTALL_EXE, START_MENU_LNK, INSTALL_DIR, , "Banana volume control")
+    RemoveLegacyStartupShortcuts()
+    if (firstInstall)
+        SetStartup(true, INSTALL_EXE)  ; default on for new installs; toggle from the tray menu
+    WriteUninstallEntry()
+
+    Run('"' . INSTALL_EXE . '" ' . (firstInstall ? "/installed" : "/updated"), INSTALL_DIR)
+    ExitApp()
+}
+
+; Function to close every other running Bananacci process
+CloseOtherInstances()
+{
+    global EXE_NAME
+    myPid := DllCall("GetCurrentProcessId")
+    try
+    {
+        query := "SELECT ProcessId FROM Win32_Process WHERE Name='" . EXE_NAME . "'"
+        for proc in ComObjGet("winmgmts:").ExecQuery(query)
+        {
+            if (proc.ProcessId != myPid)
+            {
+                ProcessClose(proc.ProcessId)
+                ProcessWaitClose(proc.ProcessId, 3)
+            }
+        }
+    }
+}
+
+; Function to remove hand-made startup shortcuts to an older BananacciVolume.exe,
+; so the app doesn't launch twice at sign-in
+RemoveLegacyStartupShortcuts()
+{
+    global EXE_NAME, STARTUP_LNK
+    Loop Files, A_Startup . "\*.lnk"
+    {
+        if (A_LoopFileFullPath = STARTUP_LNK)
+            continue
+        try
+        {
+            FileGetShortcut(A_LoopFileFullPath, &target)
+            SplitPath(target, &targetName)
+            if (targetName = EXE_NAME)
+                FileDelete(A_LoopFileFullPath)
+        }
+    }
+}
+
+; Function to register the app under Settings > Apps so it can be uninstalled there
+WriteUninstallEntry()
+{
+    global APP_NAME, APP_VERSION, INSTALL_DIR, INSTALL_EXE, UNINSTALL_KEY
+    RegWrite(APP_NAME, "REG_SZ", UNINSTALL_KEY, "DisplayName")
+    RegWrite(APP_VERSION, "REG_SZ", UNINSTALL_KEY, "DisplayVersion")
+    RegWrite("Bananacci", "REG_SZ", UNINSTALL_KEY, "Publisher")
+    RegWrite(INSTALL_EXE, "REG_SZ", UNINSTALL_KEY, "DisplayIcon")
+    RegWrite(INSTALL_DIR, "REG_SZ", UNINSTALL_KEY, "InstallLocation")
+    RegWrite('"' . INSTALL_EXE . '" /uninstall', "REG_SZ", UNINSTALL_KEY, "UninstallString")
+    RegWrite("https://github.com/nicktobolski/bananacci", "REG_SZ", UNINSTALL_KEY, "URLInfoAbout")
+    RegWrite(1, "REG_DWORD", UNINSTALL_KEY, "NoModify")
+    RegWrite(1, "REG_DWORD", UNINSTALL_KEY, "NoRepair")
+    RegWrite(Ceil(FileGetSize(INSTALL_EXE, "K")), "REG_DWORD", UNINSTALL_KEY, "EstimatedSize")
+}
+
+; Function to remove the app (from the tray menu or Settings > Apps)
+Uninstall(*)
+{
+    global APP_NAME, INSTALL_DIR, STARTUP_LNK, START_MENU_LNK, UNINSTALL_KEY
+
+    if (MsgBox("Remove " . APP_NAME . " from this PC?", APP_NAME, "YesNo Icon? Default2") != "Yes")
+    {
+        if (HasArg("/uninstall"))
+            ExitApp()  ; launched only to uninstall; nothing else to do
+        return
+    }
+
+    try FileDelete(STARTUP_LNK)
+    try FileDelete(START_MENU_LNK)
+    try RegDeleteKey(UNINSTALL_KEY)
+
+    if (IsRunningInstalled())
+    {
+        ; Can't delete our own exe while running: remove the folder just after we exit.
+        ; Run from %TEMP% so cmd's working directory doesn't keep the folder in use.
+        Run(A_ComSpec . ' /c ping -n 3 127.0.0.1 >nul & rmdir /s /q "' . INSTALL_DIR . '"', A_Temp, "Hide")
+    }
+    else if (DirExist(INSTALL_DIR))
+    {
+        CloseOtherInstances()
+        try DirDelete(INSTALL_DIR, true)
+    }
+
+    MsgBox(APP_NAME . " has been removed.", APP_NAME, "Iconi")
+    ExitApp()
+}
+
+; ========================================
+; START WITH WINDOWS + TRAY MENU
+; ========================================
+
+; Function to check whether the app starts at sign-in
+IsStartupEnabled()
+{
+    global STARTUP_LNK
+    return FileExist(STARTUP_LNK) != ""
+}
+
+; Function to turn start-at-sign-in on or off (a shortcut in the user's Startup folder)
+SetStartup(enable, target := A_ScriptFullPath)
+{
+    global STARTUP_LNK
+    if (enable)
+    {
+        SplitPath(target, , &targetDir)
+        FileCreateShortcut(target, STARTUP_LNK, targetDir)
+    }
+    else
+        try FileDelete(STARTUP_LNK)
+}
+
+; Function to build the tray icon's right-click menu
+SetupTrayMenu()
+{
+    global APP_NAME, APP_VERSION
+    A_IconTip := APP_NAME
+    tray := A_TrayMenu
+    tray.Delete()  ; replace AutoHotkey's default items
+
+    tray.Add(APP_NAME . " " . APP_VERSION, (*) => 0)
+    tray.Disable("1&")
+    tray.Add()
+    tray.Add("Start with Windows", ToggleStartup)
+    if (IsStartupEnabled())
+        tray.Check("Start with Windows")
+    if (IsRunningInstalled())
+        tray.Add("Uninstall...", Uninstall)
+    tray.Add()
+    tray.Add("Exit", (*) => ExitApp())
+}
+
+; Function called by the tray menu's "Start with Windows" item
+ToggleStartup(itemName, *)
+{
+    enable := !IsStartupEnabled()
+    SetStartup(enable)
+    if (enable)
+        A_TrayMenu.Check(itemName)
+    else
+        A_TrayMenu.Uncheck(itemName)
+}
+
+; ========================================
 ; INITIALIZATION
 ; ========================================
+
+; Handle install / uninstall before anything is shown
+if (HasArg("/uninstall"))
+    Uninstall()
+else if (A_IsCompiled && !IsRunningInstalled() && !HasArg("/portable"))
+    InstallAndRelaunch()
+
+SetupTrayMenu()
+
+if (HasArg("/installed"))
+    TrayTip("Installed! " . APP_NAME . " will start with Windows.`nRight-click the tray icon for options.", APP_NAME)
+else if (HasArg("/updated"))
+    TrayTip("Updated to " . APP_VERSION . ".", APP_NAME)
 
 ; Show current volume as bananas on startup
 ShowCurrentVolumeOnStartup()

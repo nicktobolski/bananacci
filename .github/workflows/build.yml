@@ -21,6 +21,17 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
+      # Stamp the release version (tag without the leading "v") into the app
+      - name: Set app version from tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          $src = Get-Content $env:SRC -Raw -Encoding utf8
+          $src = $src -replace 'global APP_VERSION := "dev"', "global APP_VERSION := `"$version`""
+          [IO.File]::WriteAllText((Resolve-Path $env:SRC), $src, [Text.UTF8Encoding]::new($false))
+          Select-String -Path $env:SRC -Pattern 'global APP_VERSION'
+
       # Compile .ahk → .exe with NO compression (helps AV heuristics)
       - name: Compile with Ahk2Exe (no compression)
         uses: benmusson/ahk2exe-action@v1
@@ -44,7 +55,7 @@ jobs:
         shell: pwsh
         run: Get-ChildItem -Recurse $env:OUT_DIR | Format-Table -AutoSize
 
-      # Package a ZIP (ship the zip, not the raw exe)
+      # Package a ZIP (alternative download alongside the raw exe)
       - name: Package ZIP
         shell: pwsh
         run: |
@@ -67,7 +78,8 @@ jobs:
             ${{ env.OUT_DIR }}/${{ env.APP_NAME }}.exe
             ${{ env.OUT_DIR }}/${{ env.APP_NAME }}-${{ env.REF_SAFE }}.zip
 
-      # Create a GitHub Release on tags, upload ONLY the ZIP
+      # Create a GitHub Release on tags. The raw exe is the one-click installer
+      # (stable link: releases/latest/download/BananacciVolume.exe); the ZIP is kept too.
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
@@ -77,4 +89,5 @@ jobs:
           draft: false
           prerelease: false
           files: |
+            ${{ env.OUT_DIR }}/${{ env.APP_NAME }}.exe
             ${{ env.OUT_DIR }}/${{ env.APP_NAME }}-${{ env.REF_SAFE }}.zip
