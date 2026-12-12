@@ -59,6 +59,8 @@ Filename: "{app}\{#AppExe}"; Parameters: "{code:LaunchParams}"; Flags: nowait sk
 [UninstallDelete]
 ; The tray menu may have (re)created this shortcut after install
 Type: files; Name: "{userstartup}\{#AppName}.lnk"
+; Remove the install folder even if setup didn't create it (e.g. left by an older version)
+Type: dirifempty; Name: "{app}"
 
 [Code]
 var
