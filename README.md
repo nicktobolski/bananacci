@@ -37,13 +37,17 @@ Ever tried to find the perfect volume on a powerful audio system, only to discov
 
 ### For Everyone (Recommended)
 
-1. **[Download BananacciVolume.exe](https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume.exe)**
+1. **[Download BananacciVolume-Setup.exe](https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe)**
 
-2. **Double-click it.** That's it. Bananacci installs itself, adds itself to the Start menu, and starts with Windows from now on. Press your volume keys to see the bananas.
+2. **Double-click it.** That's it: no setup screens and no admin rights needed. Bananacci installs, adds itself to the Start menu, starts with Windows from now on, and launches right away. Press your volume keys to see the bananas.
 
 > **"Windows protected your PC"?** Windows shows this the first time you run a new app that isn't code-signed. Click **More info** → **Run anyway**. You only need to do this once.
 
-To update, download and double-click the latest version the same way; your settings are kept.
+To update, download and run the latest installer the same way; your settings are kept.
+
+Prefer not to install anything? Download the `BananacciVolume-vX.X.X.zip` from the [Releases](https://github.com/nicktobolski/bananacci/releases) page instead, extract it, and run `BananacciVolume.exe` from wherever you like.
+
+> **Set up an older version by hand?** If you made your own startup shortcut for a previous version, delete it (press `Win+R`, type `shell:startup`) so Bananacci doesn't start twice.
 
 ### For Developers
 
@@ -99,7 +103,6 @@ To update, download and double-click the latest version the same way; your setti
 - If you see "Windows protected your PC", click **More info** → **Run anyway**
 - If your browser blocks the download, choose **Keep** from its downloads list
 - Check Windows Defender isn't blocking it
-- Prefer not to install? Run it with `BananacciVolume.exe /portable` to use it from where it is
 
 ### Volume keys not working
 - Check if other software is using the volume keys
@@ -142,10 +145,11 @@ Change `0.95` to `0.5` for center screen or `0.1` for top of screen.
 ## 📝 Version History
 
 ### v1.2.0
-- **One-click install**: the exe installs itself per-user, adds a Start menu shortcut and a Settings › Apps entry
+- **One-click installer** (`BananacciVolume-Setup.exe`): per-user, no admin rights, no setup screens; adds a Start menu shortcut and a Settings › Apps entry
 - **Start with Windows** on by default, toggled from the tray icon's right-click menu
 - **Uninstall** from the tray menu or Settings › Apps
-- Running a newer download updates in place and replaces older manual setups
+- Running a newer installer updates in place and keeps your Start-with-Windows choice
+- Portable ZIP still available for people who'd rather not install
 
 ### v1.1.0
 - **Full-color banana emoji** rendered with Direct2D, with clean transparent edges
@@ -185,7 +189,8 @@ Change `0.95` to `0.5` for center screen or `0.1` for top of screen.
 The project uses GitHub Actions to automatically:
 - Compile the .ahk file to .exe
 - Create releases with proper versioning (push a tag like `v1.2.0`)
-- Attach the one-click `BananacciVolume.exe` and a ZIP to each release
+- Build the one-click installer from `installer/BananacciVolume.iss` with [Inno Setup](https://jrsoftware.org/isinfo.php)
+- Attach `BananacciVolume-Setup.exe` and a portable ZIP to each release
 
 ## 🤝 Contributing
 

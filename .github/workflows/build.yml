@@ -51,11 +51,21 @@ jobs:
           $safe = $env:GITHUB_REF_NAME -replace '[\\/:*?"<>|]', '-'
           "REF_SAFE=$safe" >> $env:GITHUB_ENV
 
+      # One-click, per-user installer (installer/BananacciVolume.iss)
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME -replace '^v', '' } else { "0.0.0-$($env:GITHUB_SHA.Substring(0, 7))" }
+          & $iscc "/DAppVersion=$version" installer\BananacciVolume.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: List build outputs
         shell: pwsh
         run: Get-ChildItem -Recurse $env:OUT_DIR | Format-Table -AutoSize
 
-      # Package a ZIP (alternative download alongside the raw exe)
+      # Package a ZIP (portable version: just the exe, no installer)
       - name: Package ZIP
         shell: pwsh
         run: |
@@ -75,11 +85,12 @@ jobs:
         with:
           name: ${{ env.APP_NAME }}-build
           path: |
+            ${{ env.OUT_DIR }}/${{ env.APP_NAME }}-Setup.exe
             ${{ env.OUT_DIR }}/${{ env.APP_NAME }}.exe
             ${{ env.OUT_DIR }}/${{ env.APP_NAME }}-${{ env.REF_SAFE }}.zip
 
-      # Create a GitHub Release on tags. The raw exe is the one-click installer
-      # (stable link: releases/latest/download/BananacciVolume.exe); the ZIP is kept too.
+      # Create a GitHub Release on tags: the one-click installer
+      # (stable link: releases/latest/download/BananacciVolume-Setup.exe) and the portable ZIP.
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
@@ -89,5 +100,5 @@ jobs:
           draft: false
           prerelease: false
           files: |
-            ${{ env.OUT_DIR }}/${{ env.APP_NAME }}.exe
+            ${{ env.OUT_DIR }}/${{ env.APP_NAME }}-Setup.exe
             ${{ env.OUT_DIR }}/${{ env.APP_NAME }}-${{ env.REF_SAFE }}.zip
