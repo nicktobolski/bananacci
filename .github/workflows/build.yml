@@ -4,7 +4,9 @@ on:
   push:
     branches: [ main ]
     tags: [ 'v*.*.*' ]   # create a GitHub Release on version tags
+    paths-ignore: [ 'site/**', 'vercel.json' ]   # marketing site only; tag pushes ignore path filters
   pull_request:
+    paths-ignore: [ 'site/**', 'vercel.json' ]
 
 permissions:
   contents: write
