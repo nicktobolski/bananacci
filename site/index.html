@@ -19,7 +19,16 @@
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 
-  <script>document.documentElement.classList.add('js')</script>
+  <script>
+    // Runs before first paint, so non-Windows visitors never see the download button flash.
+    (function () {
+      var root = document.documentElement;
+      root.classList.add('js');
+      var platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+      var isWindows = /^win/i.test(platform) || /Windows NT/.test(navigator.userAgent);
+      if (!isWindows) root.classList.add('not-windows');
+    })();
+  </script>
   <script src="script.js" defer></script>
 </head>
 <body>
@@ -49,9 +58,13 @@
           Precision for your speakers. Potassium for your soul.
         </p>
         <div class="cta-row">
-          <a class="btn btn--big" href="https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe">
+          <a class="btn btn--big" data-download href="https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe">
             <span aria-hidden="true">⬇</span> Download for Windows
           </a>
+          <p class="nowin nowin--big">
+            <span class="nowin__msg"><span class="emoji" aria-hidden="true">😢</span> Sorry, only available for Windows</span>
+            <a class="nowin__link" href="https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe">Download it anyway →</a>
+          </p>
           <a class="btn btn--ghost" href="https://github.com/nicktobolski/bananacci">
             <span aria-hidden="true">★</span> View on GitHub
           </a>
@@ -268,7 +281,11 @@
             <span class="step__num">1</span>
             <h3>Download</h3>
             <p>One small installer. That's the whole thing.</p>
-            <a class="btn" href="https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe"><span aria-hidden="true">⬇</span> BananacciVolume-Setup.exe</a>
+            <a class="btn" data-download href="https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe"><span aria-hidden="true">⬇</span> BananacciVolume-Setup.exe</a>
+            <p class="nowin">
+              <span class="nowin__msg"><span class="emoji" aria-hidden="true">😢</span> Sorry, only available for Windows</span>
+              <a class="nowin__link" href="https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe">Download it anyway →</a>
+            </p>
           </li>
           <li class="step reveal">
             <span class="step__num">2</span>
