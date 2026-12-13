@@ -5,8 +5,9 @@ on:
     branches: [ main ]
     tags: [ 'v*.*.*' ]   # create a GitHub Release on version tags
     paths-ignore: [ 'site/**', 'vercel.json' ]   # marketing site only; tag pushes ignore path filters
+  # PRs always build: "build" is a required check on main, so skipping it would
+  # leave site-only PRs waiting forever on a check that never runs.
   pull_request:
-    paths-ignore: [ 'site/**', 'vercel.json' ]
 
 permissions:
   contents: write
