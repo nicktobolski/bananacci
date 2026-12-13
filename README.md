@@ -25,6 +25,7 @@ Ever tried to find the perfect volume on a powerful audio system, only to discov
 ## ✨ Features
 
 - **🍌 Visual Feedback**: See your volume level with 0-13 large full-color banana emojis
+- **🔥 Pick Your Own Emoji**: Not a banana person? Swap in any emoji from Settings, with a live preview
 - **🎛️ 14-Step Control**: Precise volume adjustments (0%, 1%, 3%, 5%, 8%, 13%, 21%, 32%, 44%, 57%, 70%, 83%, 92%, 100%)
 - **🎵 Smooth Fading**: Beautiful volume transitions instead of jarring jumps
 - **🔊 Auto-Unmute**: Automatically unmutes when you increase from 0%
@@ -67,6 +68,7 @@ Prefer not to install anything? Download the `BananacciVolume-vX.X.X.zip` from t
 - **Volume Down Key**: Decrease volume (shows fewer bananas)
 - **Hold Keys**: Rapidly adjust volume by holding down the keys
 - **Right-click the tray icon** (bottom-right of the taskbar) for:
+  - **Settings...** (or just double-click the tray icon): choose the emoji the volume bar is made of. Pick a preset, type or paste one, or press `Win + .` in the box to open the Windows emoji picker. The overlay previews your choice; click **Save** to keep it, or **Cancel** to go back
   - **Start with Windows**: check or uncheck to control whether Bananacci launches when you sign in
   - **Uninstall...**: removes Bananacci completely (it's also listed under **Settings › Apps**)
   - **Exit**: closes Bananacci until you open it again from the Start menu
@@ -120,27 +122,22 @@ Prefer not to install anything? Download the `BananacciVolume-vX.X.X.zip` from t
 
 ## 🎨 Customization
 
-Want to customize the appearance? You'll need to modify the source code and recompile:
+**Change the emoji** without touching any code: open **Settings...** from the tray icon. Your choice is saved in `%APPDATA%\Bananacci Volume\settings.ini` and kept when you update.
+
+For anything else, you'll need to modify the source code and recompile:
 
 1. **Edit `BananacciVolume.ahk`** with your changes
 2. **Install AutoHotkey v2** for compilation
 3. **Use the compiler**: `Ahk2Exe.exe /in BananacciVolume.ahk /out BananacciVolume.exe`
 
-### Change Banana Size
-In `InitEmojiRenderer()`:
-```autohotkey
-fontPx := 36 * A_ScreenDPI / 72
-```
-Change `36` to `28` for smaller or `48` for larger bananas (you may also need to widen the overlay: `910` / `100` in the same function).
+### Change Emoji Size
+`global BANANA_SIZE := 0.8` near the top of the script. `1.0` is the original 36pt size; the overlay resizes itself to fit.
 
 ### Change the Drop Shadow
 In `CreateShadowResources()`, `2.5 * scale` is the blur and `0.3` (in `shadowColor`) is the opacity.
 
 ### Change Display Position
-```autohotkey
-yPos := Round(A_ScreenHeight * 0.95)  ; 95% down the screen
-```
-Change `0.95` to `0.5` for center screen or `0.1` for top of screen.
+`global OVERLAY_GAP := 36` is the gap (in pixels at 100% scaling) between the overlay and the taskbar, or the bottom of the screen when the taskbar is hidden.
 
 ## 📝 Version History
 
