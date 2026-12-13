@@ -22,6 +22,14 @@ global VOLUME_LEVELS := [0, 1, 3, 5, 8, 13, 21, 32, 44, 57, 70, 83, 92, 100]
 ; sized from the measured banana track, so it stays centered at any value.
 global BANANA_SIZE := 0.8
 
+; The emoji the overlay is made of. Users pick it in Settings (tray icon > Settings...);
+; it's saved in SETTINGS_FILE and loaded at startup.
+global DEFAULT_EMOJI := "🍌"
+global OVERLAY_EMOJI := DEFAULT_EMOJI
+global SETTINGS_FILE := A_AppData . "\Bananacci Volume\settings.ini"
+global settingsGui := ""
+global settingsSavedEmoji := DEFAULT_EMOJI  ; the saved emoji while Settings previews others
+
 ; Gap (in 96-DPI pixels) between the bottom of the overlay and the top of whatever is
 ; visible at the bottom of the screen: the taskbar when it's shown, else the screen edge.
 ; While the overlay is up it follows an auto-hide taskbar sliding in and out.
@@ -169,7 +177,7 @@ FadeStep()
 ShowVolumeIndicator(volume)
 {
     ; Use global volume levels as single source of truth
-    global VOLUME_LEVELS
+    global VOLUME_LEVELS, OVERLAY_EMOJI
     volumeSteps := VOLUME_LEVELS
     currentStep := 0  ; Start at 0 for no bananas
     
@@ -192,7 +200,7 @@ ShowVolumeIndicator(volume)
     emptyPart := ""
     
     Loop filledBars
-        filledPart .= "🍌"
+        filledPart .= OVERLAY_EMOJI
     
     Loop emptyBars
         emptyPart .= " "
@@ -353,7 +361,11 @@ InitEmojiRenderer(scale)
 
     emojiRenderer := r
     CreateEmojiRenderTarget()
-    OnExit(ReleaseEmojiRenderer)
+
+    ; The renderer is rebuilt whenever the emoji changes; register the cleanup only once
+    static exitRegistered := false
+    if (!exitRegistered)
+        OnExit(ReleaseEmojiRenderer), exitRegistered := true
 }
 
 ; Function to create a DirectWrite factory (caller releases it with ObjRelease)
@@ -386,16 +398,19 @@ CreateBananaTextFormat(dwFactory, fontPx)
     return textFormat
 }
 
-; Function to measure a run of bananas with DirectWrite; returns {width, height, lines}
-; in pixels. count defaults to the full track (one banana per volume step above 0).
-MeasureBananaTrack(dwFactory, fontPx, count := "")
+; Function to measure a run of emoji with DirectWrite; returns {width, height, lines}
+; in pixels. count defaults to the full track (one emoji per volume step above 0);
+; emoji defaults to the user's chosen OVERLAY_EMOJI.
+MeasureBananaTrack(dwFactory, fontPx, count := "", emoji := "")
 {
-    global VOLUME_LEVELS
+    global VOLUME_LEVELS, OVERLAY_EMOJI
     if (count = "")
         count := VOLUME_LEVELS.Length - 1
+    if (emoji = "")
+        emoji := OVERLAY_EMOJI
     text := ""
     Loop count
-        text .= "🍌"
+        text .= emoji
 
     textFormat := CreateBananaTextFormat(dwFactory, fontPx)
     try
@@ -648,6 +663,204 @@ ReleaseEmojiRenderer(*)
 }
 
 ; ========================================
+; CUSTOM EMOJI + SETTINGS
+; ========================================
+
+; Function to switch the overlay to another emoji. The renderer's track size, bitmaps
+; and window size all depend on the emoji's width, so they're dropped and rebuilt
+; lazily by the next ShowVolumeGUI. With preview, shows a full row of the new emoji.
+SetOverlayEmoji(emoji, preview := true)
+{
+    global OVERLAY_EMOJI
+    if (emoji !== OVERLAY_EMOJI)
+    {
+        OVERLAY_EMOJI := emoji
+        DestroyVolumeGUI()
+        ReleaseEmojiRenderer()
+    }
+    if (preview)
+        ShowVolumeIndicator(100)  ; display only; the volume itself isn't touched
+}
+
+; Function to check that text is a single emoji that will lay out cleanly in the overlay.
+; Returns "" if it's fine, else a message for the user.
+ValidateEmoji(text)
+{
+    global DEFAULT_EMOJI
+    text := Trim(text)
+    if (text = "")
+        return "Enter an emoji."
+    if (StrLen(text) > 32 || RegExMatch(text, "[A-Za-z\s]"))
+        return "Please choose a single emoji (not text)."
+
+    dwFactory := CreateDWriteFactory()
+    try
+    {
+        fontPx := BananaFontPx(1)
+        one := MeasureBananaTrack(dwFactory, fontPx, 1, text)
+        banana := MeasureBananaTrack(dwFactory, fontPx, 1, DEFAULT_EMOJI)
+    }
+    finally
+        ObjRelease(dwFactory)
+
+    if (one.lines != 1 || one.width <= 0)
+        return "That doesn't display as an emoji."
+    if (one.width > banana.width * 1.5)
+        return "Please choose a single emoji."
+    return ""
+}
+
+; Function to load the saved emoji (falls back to the default if missing or unusable)
+LoadSettings(path := "")
+{
+    global OVERLAY_EMOJI, DEFAULT_EMOJI, SETTINGS_FILE
+    if (path = "")
+        path := SETTINGS_FILE
+    try
+        emoji := Trim(IniRead(path, "Overlay", "Emoji", DEFAULT_EMOJI))
+    catch
+        emoji := DEFAULT_EMOJI
+    OVERLAY_EMOJI := ValidateEmoji(emoji) = "" ? emoji : DEFAULT_EMOJI
+    return OVERLAY_EMOJI
+}
+
+; Function to save the current emoji. The INI is created as UTF-16 so the Windows
+; profile API keeps emoji intact (an ANSI INI would turn them into "?").
+SaveSettings(path := "")
+{
+    global OVERLAY_EMOJI, SETTINGS_FILE
+    if (path = "")
+        path := SETTINGS_FILE
+    SplitPath(path, , &dir)
+    DirCreate(dir)
+    if (!FileExist(path))
+        FileAppend("[Overlay]`n", path, "UTF-16")
+    IniWrite(OVERLAY_EMOJI, path, "Overlay", "Emoji")
+}
+
+; Function to open the Settings window (tray icon > Settings..., or double-click the icon)
+ShowSettings(*)
+{
+    global settingsGui, settingsSavedEmoji, OVERLAY_EMOJI, DEFAULT_EMOJI, APP_NAME
+    if (settingsGui)
+    {
+        settingsGui.Show()  ; already open: bring it to the front
+        return
+    }
+    settingsSavedEmoji := OVERLAY_EMOJI  ; restored on Cancel, undoing any preview
+
+    presets := ["🍌", "🔥", "🎵", "⭐", "❤️", "🐱", "🍕", "🚀"]
+    btnW := 40, gap := 4
+    rowW := presets.Length * btnW + (presets.Length - 1) * gap
+
+    g := Gui("+AlwaysOnTop -MinimizeBox -MaximizeBox", APP_NAME . " Settings")
+    g.MarginX := 16, g.MarginY := 14
+
+    g.SetFont("s10", "Segoe UI")
+    g.Add("Text", "xm", "Volume emoji")
+    g.SetFont("s20", "Segoe UI Emoji")
+    g.Add("Edit", "xm y+6 w90 Center vEmoji", OVERLAY_EMOJI)
+        .OnEvent("Change", (*) => SetTimer(PreviewSettingsEmoji, -250))
+    g.SetFont("s10", "Segoe UI")
+    g.Add("Button", "x+8 yp hp w150", "Open emoji picker...").OnEvent("Click", OpenEmojiPicker)
+
+    g.SetFont("s14", "Segoe UI Emoji")
+    for i, preset in presets
+        g.Add("Button", (i = 1 ? "xm y+10" : "x+" . gap . " yp") . " w" . btnW . " h" . btnW, preset)
+            .OnEvent("Click", (btn, *) => SetSettingsEmoji(btn.Text))
+
+    g.SetFont("s9", "Segoe UI")
+    g.Add("Text", "xm y+10 cGray", "Tip: Win + . also opens the picker while the box is selected.")
+    g.Add("Text", "xm y+4 w" . rowW . " cRed vError")
+
+    g.SetFont("s10", "Segoe UI")
+    g.Add("Button", "xm y+8 w110", "Reset to " . DEFAULT_EMOJI)
+        .OnEvent("Click", (*) => SetSettingsEmoji(DEFAULT_EMOJI))
+    g.Add("Button", "x" . (16 + rowW - 168) . " yp w80", "Cancel").OnEvent("Click", CancelSettings)
+    g.Add("Button", "x+8 yp w80 Default", "Save").OnEvent("Click", SaveSettingsFromGui)
+
+    g.OnEvent("Close", CancelSettings)
+    g.OnEvent("Escape", CancelSettings)
+    settingsGui := g
+    g.Show()
+}
+
+; Function to put an emoji in the Settings box (preset buttons, Reset) and preview it
+SetSettingsEmoji(emoji)
+{
+    global settingsGui
+    settingsGui["Emoji"].Value := emoji
+    PreviewSettingsEmoji()
+}
+
+; Function called by the "Open emoji picker..." button: opens the Windows emoji panel
+; (Win + .) on the emoji box with its contents selected, so the pick replaces them
+OpenEmojiPicker(*)
+{
+    global settingsGui
+    box := settingsGui["Emoji"]
+    box.Focus()
+    SendMessage(0xB1, 0, -1, box)  ; EM_SETSEL: select all
+    Send("#.")
+}
+
+; Function to preview the emoji typed in Settings on the real overlay (debounced timer)
+PreviewSettingsEmoji()
+{
+    global settingsGui
+    SetTimer(PreviewSettingsEmoji, 0)
+    if (!settingsGui)
+        return
+    emoji := Trim(settingsGui["Emoji"].Value)
+    err := ValidateEmoji(emoji)
+    settingsGui["Error"].Value := err
+    if (err = "")
+        SetOverlayEmoji(emoji)
+}
+
+; Function called by the Settings window's Save button
+SaveSettingsFromGui(*)
+{
+    global settingsGui, settingsSavedEmoji, APP_NAME
+    SetTimer(PreviewSettingsEmoji, 0)
+    emoji := Trim(settingsGui["Emoji"].Value)
+    err := ValidateEmoji(emoji)
+    if (err != "")
+    {
+        settingsGui["Error"].Value := err
+        return
+    }
+    SetOverlayEmoji(emoji, false)
+    try
+        SaveSettings()
+    catch as e
+    {
+        MsgBox("Couldn't save your settings:`n" . e.Message, APP_NAME, "Icon! Owner" . settingsGui.Hwnd)
+        return
+    }
+    settingsSavedEmoji := emoji
+    CloseSettings()
+}
+
+; Function called by Cancel, Esc and the window's close button: undo any preview
+CancelSettings(*)
+{
+    global settingsSavedEmoji
+    SetTimer(PreviewSettingsEmoji, 0)
+    SetOverlayEmoji(settingsSavedEmoji, false)
+    CloseSettings()
+}
+
+; Function to close the Settings window
+CloseSettings()
+{
+    global settingsGui
+    try
+        settingsGui.Destroy()
+    settingsGui := ""
+}
+
+; ========================================
 ; COMMAND LINE
 ; ========================================
 
@@ -695,6 +908,8 @@ SetupTrayMenu()
     tray.Add(APP_NAME . " " . APP_VERSION, (*) => 0)
     tray.Disable("1&")
     tray.Add()
+    tray.Add("Settings...", ShowSettings)
+    tray.Default := "Settings..."  ; double-clicking the tray icon opens Settings
     tray.Add("Start with Windows", ToggleStartup)
     if (IsStartupEnabled())
         tray.Check("Start with Windows")
@@ -725,27 +940,66 @@ ToggleStartup(itemName, *)
 ; LAYOUT SELF-TEST  (BananacciVolume /selftest; run in CI)
 ; ========================================
 
-; Function to check that the full banana track is centered on screen across sizes,
-; DPIs, screen widths and taskbar states (shown or auto-hidden).
+; Function to check that the full emoji track is centered on screen across emoji, sizes,
+; DPIs, screen widths and taskbar states (shown or auto-hidden); that emoji validation
+; accepts real emoji and rejects text; and that the saved emoji survives the settings file.
 ; Writes results to stdout; returns 0 if all pass, else 1.
 RunSelfTest()
 {
-    global VOLUME_LEVELS, BANANA_SIZE, OVERLAY_GAP
+    global VOLUME_LEVELS, BANANA_SIZE, OVERLAY_GAP, OVERLAY_EMOJI
     bananas := VOLUME_LEVELS.Length - 1
     failures := 0, checked := 0, skipped := 0
     report := ""
 
+    ; --- Emoji validation ---
+    for emoji in ["🍌", "🔥", "❤️", "👍🏽", "🏳️‍🌈", " 🍕 "]
+    {
+        checked++
+        if ((err := ValidateEmoji(emoji)) != "")
+            failures++, report .= Format("FAIL ValidateEmoji should accept [{}]: {}`n", emoji, err)
+    }
+    for text in ["", "   ", "hello", "🍌🍌🍌", "🍌 🍌", "a🍌"]
+    {
+        checked++
+        if (ValidateEmoji(text) = "")
+            failures++, report .= Format("FAIL ValidateEmoji should reject [{}]`n", text)
+    }
+
+    ; --- Settings file round trip (a multi-codepoint emoji must come back intact) ---
+    savedEmoji := OVERLAY_EMOJI
+    iniPath := A_Temp . "\bananacci-selftest-" . A_TickCount . "\settings.ini"
+    try
+    {
+        OVERLAY_EMOJI := "🏳️‍🌈"
+        SaveSettings(iniPath)
+        OVERLAY_EMOJI := ""
+        loaded := LoadSettings(iniPath)
+        checked++
+        if (loaded !== "🏳️‍🌈")
+            failures++, report .= Format("FAIL settings round trip: saved [🏳️‍🌈], loaded [{}]`n", loaded)
+    }
+    catch as e
+        failures++, report .= "FAIL settings round trip: " . e.Message . "`n"
+    finally
+    {
+        OVERLAY_EMOJI := savedEmoji
+        SplitPath(iniPath, , &iniDir)
+        try DirDelete(iniDir, true)
+    }
+
+    ; --- Layout ---
     dwFactory := CreateDWriteFactory()
     try
     {
+        for emoji in ["🍌", "🔥", "❤️", "👍🏽", "🏳️‍🌈"]
         for size in [0.5, 0.8, 1.0, 1.5, BANANA_SIZE]
         {
             for dpi in [96, 120, 144, 192]
             {
                 scale := dpi / 96 * size
                 fontPx := BananaFontPx(scale)
-                track := MeasureBananaTrack(dwFactory, fontPx)
-                one := MeasureBananaTrack(dwFactory, fontPx, 1)
+                track := MeasureBananaTrack(dwFactory, fontPx, , emoji)
+                one := MeasureBananaTrack(dwFactory, fontPx, 1, emoji)
 
                 overlayH := ComputeOverlayRect(0, 0, track.width, track.height, scale).h
                 gap := Round(OVERLAY_GAP * dpi / 96)
@@ -759,7 +1013,7 @@ RunSelfTest()
 
                     for taskbar in ["shown", "hidden"]
                     {
-                        label := Format("size={} dpi={} screen={}x{} taskbar={}", size, dpi, screenW, screenH, taskbar)
+                        label := Format("emoji={} size={} dpi={} screen={}x{} taskbar={}", emoji, size, dpi, screenW, screenH, taskbar)
 
                         ; Same anchor formulas as ShowVolumeGUI / OverlayTargetAnchorY
                         xPos := screenW // 2
@@ -802,7 +1056,7 @@ RunSelfTest()
     finally
         ObjRelease(dwFactory)
 
-    report .= Format("Layout self-test: {} checked, {} failed, {} skipped (overlay wider than screen)`n"
+    report .= Format("Self-test: {} checked, {} failed, {} skipped (overlay wider than screen)`n"
         , checked, failures, skipped)
     FileAppend(report, "*", "UTF-8")
     return (failures || !checked) ? 1 : 0
@@ -815,6 +1069,7 @@ RunSelfTest()
 if (HasArg("/selftest"))
     ExitApp(RunSelfTest())
 
+LoadSettings()
 SetupTrayMenu()
 
 if (HasArg("/installed"))
