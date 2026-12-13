@@ -370,11 +370,11 @@
     const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
       ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
       : null;
-    const firstGrapheme = (str) => {
+    const lastGrapheme = (str) => {
       const s = str.trim();
       if (!s) return '';
-      if (segmenter) return segmenter.segment(s)[Symbol.iterator]().next().value.segment;
-      return Array.from(s)[0];
+      const parts = segmenter ? Array.from(segmenter.segment(s), (x) => x.segment) : Array.from(s);
+      return parts[parts.length - 1];
     };
 
     function use(emoji) {
@@ -392,8 +392,10 @@
     undoBtn.addEventListener('click', () => { input.value = ''; use(openEmoji); });
     resetBtn.addEventListener('click', () => { input.value = ''; use('🍌'); });
     input.addEventListener('input', () => {
-      const g = firstGrapheme(input.value);
-      if (g) use(g);
+      // One emoji at a time, like the app: the last one typed or pasted replaces the rest.
+      const g = lastGrapheme(input.value);
+      if (input.value !== g) input.value = g;
+      if (/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u.test(g)) use(g); // text is ignored, like the app
     });
 
     use(currentEmoji);
