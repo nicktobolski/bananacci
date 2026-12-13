@@ -26,9 +26,6 @@
   <!-- Full-screen particle layer for the banana explosions. Never blocks clicks. -->
   <canvas id="boom" aria-hidden="true"></canvas>
 
-  <!-- Scroll "volume" overlay: appears above the bottom edge while you scroll, just like the app. -->
-  <div class="scroll-overlay" id="scroll-overlay" aria-hidden="true"></div>
-
   <!-- ============ HERO ============ -->
   <header class="hero">
     <div class="hero__field" id="hero-field" aria-hidden="true"></div>
@@ -81,7 +78,7 @@
     <section class="section demo" id="try">
       <div class="wrap">
         <h2 class="reveal">Go on, turn it up.</h2>
-        <p class="section__lede reveal">This is what you see every time you press a volume key. Use the buttons, drag the slider, or press <kbd>+</kbd> / <kbd>−</kbd>.</p>
+        <p class="section__lede reveal">This is what you see every time you press a volume key. Use the buttons, drag the slider, or press <button class="key" id="key-up" type="button" aria-label="Volume up">+</button> / <button class="key" id="key-down" type="button" aria-label="Volume down">−</button>.</p>
 
         <div class="desktop reveal">
           <div class="desktop__screen">

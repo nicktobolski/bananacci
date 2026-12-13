@@ -279,14 +279,23 @@
       // Keyboard activation (Enter/Space) arrives as a click with detail 0.
       btn.addEventListener('click', (e) => { if (e.detail === 0) set(step + delta); });
     }
-    holdable(up, +1);
-    holdable(down, -1);
+    const keyUp = $('#key-up');
+    const keyDown = $('#key-down');
+    [[up, +1], [down, -1], [keyUp, +1], [keyDown, -1]].forEach(([btn, d]) => btn && holdable(btn, d));
+
+    // Briefly press the on-screen key when the real key is used.
+    const flash = (el) => {
+      if (!el) return;
+      el.classList.add('pressed');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('pressed'), 120);
+    };
 
     document.addEventListener('keydown', (e) => {
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === '+' || e.key === '=' || e.key === 'AudioVolumeUp') set(step + 1);
-      else if (e.key === '-' || e.key === '_' || e.key === 'AudioVolumeDown') set(step - 1);
+      if (e.key === '+' || e.key === '=' || e.key === 'AudioVolumeUp') { set(step + 1); flash(keyUp); }
+      else if (e.key === '-' || e.key === '_' || e.key === 'AudioVolumeDown') { set(step - 1); flash(keyDown); }
     });
 
     // A little clock for the fake taskbar.
@@ -370,7 +379,6 @@
       previewSlots.forEach((s) => { s.textContent = emoji; });
       chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.emoji === emoji)));
       demo.refresh();
-      scrollMeter.refresh();
     }
 
     chips.forEach((c) => c.addEventListener('click', () => {
@@ -384,43 +392,6 @@
 
     use(currentEmoji);
   }
-
-  /* ------------------------------------------------------------------------
-     Scroll meter: the app's overlay, but your scroll position is the volume.
-     Shows while scrolling, fades out when you stop.
-     ------------------------------------------------------------------------ */
-  const scrollMeter = (() => {
-    const el = $('#scroll-overlay');
-    const slots = [];
-    for (let i = 0; i < MAX_STEP; i++) {
-      const s = document.createElement('span');
-      el.appendChild(s);
-      slots.push(s);
-    }
-    let hideTimer = 0;
-    let lastY = window.scrollY;
-
-    function render() {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      const p = max > 0 ? window.scrollY / max : 0;
-      const n = Math.round(p * MAX_STEP);
-      slots.forEach((s, i) => {
-        s.textContent = currentEmoji;
-        s.classList.toggle('on', i < n);
-      });
-    }
-
-    function onScroll() {
-      render();
-      if (Math.abs(window.scrollY - lastY) < 2) return;
-      lastY = window.scrollY;
-      el.classList.add('show');
-      clearTimeout(hideTimer);
-      hideTimer = setTimeout(() => el.classList.remove('show'), 1100);
-    }
-
-    return { render, onScroll, refresh: render };
-  })();
 
   /* ------------------------------------------------------------------------
      The Known Issues easter egg: the banana grows and shakes as you scroll,
@@ -546,10 +517,8 @@
     scrollQueued = true;
     requestAnimationFrame(() => {
       scrollQueued = false;
-      scrollMeter.onScroll();
       mega.update();
     });
   }, { passive: true });
-  scrollMeter.render();
   mega.update();
 })();
