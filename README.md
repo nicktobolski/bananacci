@@ -2,7 +2,7 @@
 
 **Enhanced Windows volume control with visual feedback**
 
-Bananacci Volume provides an improved volume control experience with smooth 14-step increments and visual banana emoji feedback.
+Bananacci Volume provides an improved volume control experience with 13 smooth steps and visual banana emoji feedback.
 
 ## 🎯 The Problem This Solves
 
@@ -14,7 +14,7 @@ Ever tried to find the perfect volume on a powerful audio system, only to discov
 - **Poor feedback**: The tiny system volume indicator disappears instantly and shows confusing percentages
 
 **The 🍌 Solution:**
-- **Smart 14-step curve**: Carefully designed volume levels that give you precision where you need it most
+- **Smart 13-step curve**: Carefully designed volume levels that give you precision where you need it most
 - **Visual feedback**: Large, clear banana emojis that show exactly where you are
 - **Smooth transitions**: No jarring volume jumps - everything fades beautifully
 - **Delightfully absurd**: Because computing should be fun, not frustrating
@@ -26,7 +26,7 @@ Ever tried to find the perfect volume on a powerful audio system, only to discov
 
 - **🍌 Visual Feedback**: See your volume level with 0-13 large full-color banana emojis
 - **🔥 Pick Your Own Emoji**: Not a banana person? Swap in any emoji from Settings, with a live preview
-- **🎛️ 14-Step Control**: Precise volume adjustments (0%, 1%, 3%, 5%, 8%, 13%, 21%, 32%, 44%, 57%, 70%, 83%, 92%, 100%)
+- **🎛️ 13-Step Control**: 13 steps up from mute, one banana each (1%, 3%, 5%, 8%, 13%, 21%, 32%, 44%, 57%, 70%, 83%, 92%, 100%)
 - **🎵 Smooth Fading**: Beautiful volume transitions instead of jarring jumps
 - **🔊 Auto-Unmute**: Automatically unmutes when you increase from 0%
 - **⚡ Rapid Response**: Hold down volume keys for quick adjustments
@@ -158,7 +158,7 @@ In `CreateShadowResources()`, `2.5 * scale` is the blur and `0.3` (in `shadowCol
 
 ### v1.0.0
 - Initial release
-- 14-step volume control
+- 13-step volume control
 - Smooth volume fading
 - Banana emoji visual feedback
 - Auto-unmute functionality
