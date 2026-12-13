@@ -61,6 +61,8 @@ Filename: "{app}\{#AppExe}"; Parameters: "{code:LaunchParams}"; Flags: nowait sk
 Type: files; Name: "{userstartup}\{#AppName}.lnk"
 ; Remove the install folder even if setup didn't create it (e.g. left by an older version)
 Type: dirifempty; Name: "{app}"
+; The user's settings (chosen emoji). Updates don't run the uninstaller, so they keep them.
+Type: filesandordirs; Name: "{userappdata}\{#AppName}"
 
 [Code]
 var
