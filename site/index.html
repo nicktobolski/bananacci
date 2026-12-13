@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bananacci Volume: volume control, but make it 🍌</title>
+  <meta name="description" content="Bananacci Volume replaces the Windows volume flyout with 14 smart steps and a row of giant bananas. Free, open source, one-click install, no admin rights.">
+  <meta name="theme-color" content="#FFE135">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Bananacci Volume: volume control, but make it 🍌">
+  <meta property="og:description" content="14 smart volume steps. Up to 13 giant bananas. Zero admin rights. Free for Windows 10/11.">
+  <meta name="twitter:card" content="summary">
+
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍌</text></svg>">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+
+  <script>document.documentElement.classList.add('js')</script>
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <!-- Full-screen particle layer for the banana explosions. Never blocks clicks. -->
+  <canvas id="boom" aria-hidden="true"></canvas>
+
+  <!-- Scroll "volume" overlay: appears above the bottom edge while you scroll, just like the app. -->
+  <div class="scroll-overlay" id="scroll-overlay" aria-hidden="true"></div>
+
+  <!-- ============ HERO ============ -->
+  <header class="hero">
+    <div class="hero__field" id="hero-field" aria-hidden="true"></div>
+
+    <nav class="nav" aria-label="Main">
+      <a class="nav__logo" href="#top" id="top"><span class="emoji" aria-hidden="true">🍌</span> Bananacci</a>
+      <ul class="nav__links">
+        <li><a href="#try">Try it</a></li>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="https://github.com/nicktobolski/bananacci">GitHub</a></li>
+      </ul>
+    </nav>
+
+    <div class="hero__inner">
+      <div class="hero__copy">
+        <p class="eyebrow">Windows volume control, bananafied</p>
+        <h1>Volume control,<br><span class="nowrap">but make it <span class="emoji wobble" role="img" aria-label="banana">🍌</span></span></h1>
+        <p class="lede">
+          Fourteen perfectly spaced volume steps and a row of giant bananas that shows exactly where you are.
+          Precision for your speakers. Potassium for your soul.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn--big" href="https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe">
+            <span aria-hidden="true">⬇</span> Download for Windows
+          </a>
+          <a class="btn btn--ghost" href="https://github.com/nicktobolski/bananacci">
+            <span aria-hidden="true">★</span> View on GitHub
+          </a>
+        </div>
+        <p class="fineprint">Free · Open source (MIT) · Windows 10/11 · No admin rights</p>
+      </div>
+
+      <div class="hero__art" aria-hidden="true">
+        <div class="burst"><span>13 BANANAS<br>OF PURE<br>VOLUME</span></div>
+        <div class="hero__banana emoji">🍌</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="ticker" aria-hidden="true">
+    <div class="ticker__track">
+      <span>🍌 14 SMART STEPS 🍌 SMOOTH FADES 🍌 AUTO-UNMUTE 🍌 NO ADMIN RIGHTS 🍌 ONE-CLICK INSTALL 🍌 FOLLOWS YOUR TASKBAR 🍌 STARTS WITH WINDOWS&nbsp;</span>
+      <span>🍌 14 SMART STEPS 🍌 SMOOTH FADES 🍌 AUTO-UNMUTE 🍌 NO ADMIN RIGHTS 🍌 ONE-CLICK INSTALL 🍌 FOLLOWS YOUR TASKBAR 🍌 STARTS WITH WINDOWS&nbsp;</span>
+    </div>
+  </div>
+
+  <main>
+    <!-- ============ DEMO ============ -->
+    <section class="section demo" id="try">
+      <div class="wrap">
+        <h2 class="reveal">Go on, turn it up.</h2>
+        <p class="section__lede reveal">This is what you see every time you press a volume key. Use the buttons, drag the slider, or press <kbd>+</kbd> / <kbd>−</kbd>.</p>
+
+        <div class="desktop reveal">
+          <div class="desktop__screen">
+            <div class="desktop__overlay" id="demo-overlay" aria-hidden="true"></div>
+          </div>
+          <div class="taskbar" aria-hidden="true">
+            <span class="taskbar__apps">
+              <span class="taskbar__app"></span>
+              <span class="taskbar__app"></span>
+              <span class="taskbar__app taskbar__app--active emoji">🍌</span>
+              <span class="taskbar__app"></span>
+            </span>
+            <span class="taskbar__tray"><span class="emoji">🔊</span> <span id="demo-clock">9:41</span></span>
+          </div>
+        </div>
+
+        <div class="controls reveal">
+          <button class="knob" id="vol-down" type="button" aria-label="Volume down">−</button>
+          <input class="slider" id="vol-slider" type="range" min="0" max="13" step="1" value="7" aria-label="Volume step" aria-describedby="vol-readout">
+          <button class="knob" id="vol-up" type="button" aria-label="Volume up">+</button>
+        </div>
+        <p class="readout reveal" id="vol-readout" aria-live="polite">
+          <strong id="vol-pct">21%</strong> <span class="readout__dot" aria-hidden="true">·</span> <span id="vol-label">Low-medium</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- ============ PROBLEM ============ -->
+    <section class="section problem">
+      <div class="wrap">
+        <h2 class="reveal">Whisper quiet <em>or</em> wake the neighbors.</h2>
+        <p class="section__lede reveal">
+          Good speakers are loud. On a real system the sweet spot can be 0–5%, and Windows gives you
+          fifty identical 2% steps to get there, plus a tiny indicator that's gone before you can read it.
+        </p>
+
+        <div class="versus">
+          <article class="card card--meh reveal">
+            <h3><span class="emoji" aria-hidden="true">😐</span> Default Windows</h3>
+            <div class="track" aria-hidden="true" id="track-windows"></div>
+            <ul class="ticks">
+              <li><strong>50 key presses</strong> from silent to max</li>
+              <li>Same 2% jump at whisper level and at concert level</li>
+              <li>A tiny percentage that disappears instantly</li>
+            </ul>
+          </article>
+          <article class="card card--yay reveal">
+            <h3><span class="emoji" aria-hidden="true">🍌</span> Bananacci</h3>
+            <div class="track track--yay" aria-hidden="true" id="track-bananacci"></div>
+            <ul class="ticks">
+              <li><strong>13 key presses</strong> from silent to max</li>
+              <li>Tiny steps down low where your ears notice, big steps up high where they don't</li>
+              <li>Giant bananas you can read from across the room</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ CURVE ============ -->
+    <section class="section curve" id="curve">
+      <div class="wrap">
+        <h2 class="reveal">Why “Bananacci”?</h2>
+        <p class="section__lede reveal">
+          Look at the steps: 5, 8, 13, 21… look familiar? Hearing works on a log scale, so the curve
+          creeps up through the quiet range and leaps through the loud one. Fibonacci-flavored, ear-approved.
+        </p>
+
+        <figure class="chart reveal" id="chart">
+          <figcaption class="chart__title">Volume at each banana step</figcaption>
+          <ol class="chart__plot" aria-hidden="true">
+            <li class="bar bar--label" style="--h:1;--i:0"><span class="bar__val">1%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">1 banana = 1%</span></li>
+            <li class="bar bar--label" style="--h:3;--i:1"><span class="bar__val">3%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">2 bananas = 3%</span></li>
+            <li class="bar bar--label" style="--h:5;--i:2"><span class="bar__val">5%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">3 bananas = 5%</span></li>
+            <li class="bar bar--label" style="--h:8;--i:3"><span class="bar__val">8%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">4 bananas = 8%</span></li>
+            <li class="bar bar--label" style="--h:13;--i:4"><span class="bar__val">13%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">5 bananas = 13%</span></li>
+            <li class="bar bar--label" style="--h:21;--i:5"><span class="bar__val">21%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">6 bananas = 21%</span></li>
+            <li class="bar" style="--h:32;--i:6"><span class="bar__val">32%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">7 bananas = 32%</span></li>
+            <li class="bar" style="--h:44;--i:7"><span class="bar__val">44%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">8 bananas = 44%</span></li>
+            <li class="bar" style="--h:57;--i:8"><span class="bar__val">57%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">9 bananas = 57%</span></li>
+            <li class="bar" style="--h:70;--i:9"><span class="bar__val">70%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">10 bananas = 70%</span></li>
+            <li class="bar" style="--h:83;--i:10"><span class="bar__val">83%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">11 bananas = 83%</span></li>
+            <li class="bar" style="--h:92;--i:11"><span class="bar__val">92%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">12 bananas = 92%</span></li>
+            <li class="bar bar--label" style="--h:100;--i:12"><span class="bar__val">100%</span><span class="bar__top emoji">🍌</span><span class="bar__fill"></span><span class="bar__tip">13 bananas = 100%</span></li>
+          </ol>
+          <div class="chart__axis" aria-hidden="true">
+            <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span>
+          </div>
+          <p class="chart__xlabel" aria-hidden="true">Bananas on screen</p>
+
+          <div class="sr-only">
+          <table>
+            <caption>Volume percentage for each number of bananas shown</caption>
+            <thead><tr><th scope="col">Bananas</th><th scope="col">Volume</th></tr></thead>
+            <tbody>
+              <tr><td>0</td><td>0% (muted)</td></tr>
+              <tr><td>1</td><td>1%</td></tr><tr><td>2</td><td>3%</td></tr><tr><td>3</td><td>5%</td></tr>
+              <tr><td>4</td><td>8%</td></tr><tr><td>5</td><td>13%</td></tr><tr><td>6</td><td>21%</td></tr>
+              <tr><td>7</td><td>32%</td></tr><tr><td>8</td><td>44%</td></tr><tr><td>9</td><td>57%</td></tr>
+              <tr><td>10</td><td>70%</td></tr><tr><td>11</td><td>83%</td></tr><tr><td>12</td><td>92%</td></tr>
+              <tr><td>13</td><td>100%</td></tr>
+            </tbody>
+          </table>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ============ FEATURES ============ -->
+    <section class="section features" id="features">
+      <div class="wrap">
+        <h2 class="reveal">Everything a volume control should be.<br><span class="muted">Plus bananas.</span></h2>
+        <ul class="feature-grid">
+          <li class="feature reveal"><span class="feature__icon emoji" aria-hidden="true">🎛️</span><h3>14 smart steps</h3><p>From whisper to wall-shaker in 13 presses, not 50.</p></li>
+          <li class="feature reveal"><span class="feature__icon emoji" aria-hidden="true">🍌</span><h3>Giant visual feedback</h3><p>Up to 13 full-color bananas right above your taskbar. Nobody has ever misread a banana.</p></li>
+          <li class="feature reveal"><span class="feature__icon emoji" aria-hidden="true">🎵</span><h3>Smooth fades</h3><p>Volume glides between steps instead of lurching. Your ears will send a thank-you card.</p></li>
+          <li class="feature reveal"><span class="feature__icon emoji" aria-hidden="true">🔊</span><h3>Auto-unmute</h3><p>Muted? Press volume up. It unmutes. Revolutionary, we know.</p></li>
+          <li class="feature reveal"><span class="feature__icon emoji" aria-hidden="true">⚡</span><h3>Hold to zoom</h3><p>Hold a volume key to sweep through the levels fast.</p></li>
+          <li class="feature reveal"><span class="feature__icon emoji" aria-hidden="true">🫥</span><h3>Stays out of the way</h3><p>A transparent overlay that follows your taskbar and slides away with auto-hide.</p></li>
+          <li class="feature reveal"><span class="feature__icon emoji" aria-hidden="true">🚀</span><h3>One-click install</h3><p>One file. Double-click. Done. No setup screens, no admin rights.</p></li>
+          <li class="feature reveal"><span class="feature__icon emoji" aria-hidden="true">🔁</span><h3>Starts with Windows</h3><p>On by default. Toggle it any time from the tray icon.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ EMOJI PICKER ============ -->
+    <section class="section swap" id="swap">
+      <div class="wrap swap__inner">
+        <div class="swap__copy">
+          <h2 class="reveal">Not a banana person?</h2>
+          <p class="section__lede reveal">
+            We don't understand you, but we support you. Swap the banana for any emoji from the Settings
+            window, with a live preview. Try it here (it changes the demo up top too).
+          </p>
+          <div class="chips reveal" role="group" aria-label="Choose an emoji">
+            <button class="chip emoji" type="button" aria-pressed="true" data-emoji="🍌" aria-label="Banana">🍌</button>
+            <button class="chip emoji" type="button" aria-pressed="false" data-emoji="🔥" aria-label="Fire">🔥</button>
+            <button class="chip emoji" type="button" aria-pressed="false" data-emoji="🐸" aria-label="Frog">🐸</button>
+            <button class="chip emoji" type="button" aria-pressed="false" data-emoji="💀" aria-label="Skull">💀</button>
+            <button class="chip emoji" type="button" aria-pressed="false" data-emoji="🌶️" aria-label="Hot pepper">🌶️</button>
+            <button class="chip emoji" type="button" aria-pressed="false" data-emoji="⭐" aria-label="Star">⭐</button>
+            <button class="chip emoji" type="button" aria-pressed="false" data-emoji="🦆" aria-label="Duck">🦆</button>
+          </div>
+          <label class="custom-emoji reveal">
+            <span>…or type your own:</span>
+            <input id="custom-emoji" type="text" inputmode="text" autocomplete="off" placeholder="🥑" maxlength="16">
+          </label>
+        </div>
+        <div class="settings-window reveal" aria-hidden="true">
+          <div class="settings-window__bar"><span>Bananacci Settings</span><span class="settings-window__x">✕</span></div>
+          <div class="settings-window__body">
+            <p class="settings-window__label">Preview</p>
+            <div class="settings-window__preview" id="swap-preview"></div>
+            <div class="settings-window__buttons"><span class="fakebtn">Cancel</span><span class="fakebtn fakebtn--primary">Save</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ KNOWN ISSUES (easter egg lives here) ============ -->
+    <section class="issues" id="issues">
+      <div class="issues__sticky">
+        <div class="wrap issues__inner">
+          <h2>Known issues</h2>
+          <article class="issue-card">
+            <p class="issue-card__tag">ISSUE #1 · WONTFIX</p>
+            <h3>Increased banana consumption</h3>
+            <p>Being constantly reminded of bananas makes people want to constantly eat them. Our engineers are looking into it. Our engineers are also eating a banana.</p>
+          </article>
+          <div class="mega" id="mega">
+            <span class="mega__banana emoji" id="mega-banana" aria-hidden="true">🍌</span>
+            <p class="mega__caption" id="mega-caption" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ INSTALL ============ -->
+    <section class="section install" id="install">
+      <div class="wrap">
+        <h2 class="reveal">Bananas in three steps.</h2>
+        <ol class="steps">
+          <li class="step reveal">
+            <span class="step__num">1</span>
+            <h3>Download</h3>
+            <p>One small installer. That's the whole thing.</p>
+            <a class="btn" href="https://github.com/nicktobolski/bananacci/releases/latest/download/BananacciVolume-Setup.exe"><span aria-hidden="true">⬇</span> BananacciVolume-Setup.exe</a>
+          </li>
+          <li class="step reveal">
+            <span class="step__num">2</span>
+            <h3>Double-click it</h3>
+            <p>No setup screens, no admin rights. It installs, adds itself to the Start menu, and launches.</p>
+            <p class="note"><strong>“Windows protected your PC”?</strong> That's the warning for apps without a code signature. Click <em>More info</em> → <em>Run anyway</em>. You only have to do it once.</p>
+          </li>
+          <li class="step reveal">
+            <span class="step__num">3</span>
+            <h3>Press a volume key</h3>
+            <p>Bananas. <span class="emoji" aria-hidden="true">🍌🍌🍌</span></p>
+            <p class="note">Settings, Start with Windows, and Uninstall live in the tray icon's right-click menu.</p>
+          </li>
+        </ol>
+        <p class="install__alt reveal">
+          Rather not install anything? Grab the portable ZIP from
+          <a href="https://github.com/nicktobolski/bananacci/releases">Releases</a>.
+          Developers can clone the repo and run the <code>.ahk</code> script with AutoHotkey&nbsp;v2.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer" id="footer">
+    <div class="wrap footer__inner">
+      <p class="footer__big emoji" aria-hidden="true">🍌</p>
+      <p class="footer__tag">Made with an unreasonable amount of potassium.</p>
+      <ul class="footer__links">
+        <li><a href="https://github.com/nicktobolski/bananacci">GitHub</a></li>
+        <li><a href="https://github.com/nicktobolski/bananacci/releases">Releases</a></li>
+        <li><a href="https://github.com/nicktobolski/bananacci/issues">Report an issue</a></li>
+        <li><a href="https://github.com/nicktobolski/bananacci/blob/main/LICENSE">MIT License</a></li>
+      </ul>
+      <p class="footer__fine">Not affiliated with any bananas.</p>
+    </div>
+  </footer>
+</body>
+</html>
