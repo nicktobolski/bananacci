@@ -761,6 +761,8 @@ ShowSettings(*)
     g.SetFont("s20", "Segoe UI Emoji")
     g.Add("Edit", "xm y+6 w90 Center vEmoji", OVERLAY_EMOJI)
         .OnEvent("Change", (*) => SetTimer(PreviewSettingsEmoji, -250))
+    g.SetFont("s10", "Segoe UI")
+    g.Add("Button", "x+8 yp hp w150", "Open emoji picker...").OnEvent("Click", OpenEmojiPicker)
 
     g.SetFont("s14", "Segoe UI Emoji")
     for i, preset in presets
@@ -768,7 +770,7 @@ ShowSettings(*)
             .OnEvent("Click", (btn, *) => SetSettingsEmoji(btn.Text))
 
     g.SetFont("s9", "Segoe UI")
-    g.Add("Text", "xm y+10 cGray", "Tip: click the box, then press Win + . to pick any emoji.")
+    g.Add("Text", "xm y+10 cGray", "Tip: Win + . also opens the picker while the box is selected.")
     g.Add("Text", "xm y+4 w" . rowW . " cRed vError")
 
     g.SetFont("s10", "Segoe UI")
@@ -789,6 +791,17 @@ SetSettingsEmoji(emoji)
     global settingsGui
     settingsGui["Emoji"].Value := emoji
     PreviewSettingsEmoji()
+}
+
+; Function called by the "Open emoji picker..." button: opens the Windows emoji panel
+; (Win + .) on the emoji box with its contents selected, so the pick replaces them
+OpenEmojiPicker(*)
+{
+    global settingsGui
+    box := settingsGui["Emoji"]
+    box.Focus()
+    SendMessage(0xB1, 0, -1, box)  ; EM_SETSEL: select all
+    Send("#.")
 }
 
 ; Function to preview the emoji typed in Settings on the real overlay (debounced timer)

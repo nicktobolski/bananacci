@@ -68,7 +68,7 @@ Prefer not to install anything? Download the `BananacciVolume-vX.X.X.zip` from t
 - **Volume Down Key**: Decrease volume (shows fewer bananas)
 - **Hold Keys**: Rapidly adjust volume by holding down the keys
 - **Right-click the tray icon** (bottom-right of the taskbar) for:
-  - **Settings...** (or just double-click the tray icon): choose the emoji the volume bar is made of. Pick a preset, type or paste one, or press `Win + .` in the box to open the Windows emoji picker. The overlay previews your choice; click **Save** to keep it, or **Cancel** to go back
+  - **Settings...** (or just double-click the tray icon): choose the emoji the volume bar is made of. Pick a preset, type or paste one, or click **Open emoji picker...** to choose from every emoji Windows has. The overlay previews your choice; click **Save** to keep it, or **Cancel** to go back
   - **Start with Windows**: check or uncheck to control whether Bananacci launches when you sign in
   - **Uninstall...**: removes Bananacci completely (it's also listed under **Settings › Apps**)
   - **Exit**: closes Bananacci until you open it again from the Start menu
