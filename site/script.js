@@ -354,6 +354,9 @@
     const preview = $('#swap-preview');
     const chips = Array.from(document.querySelectorAll('.chip'));
     const input = $('#custom-emoji');
+    const undoBtn = $('#swap-undo');
+    const resetBtn = $('#swap-reset');
+    const openEmoji = currentEmoji; // what "Undo changes" goes back to, like the app
     const PREVIEW_COUNT = 8;
 
     const previewSlots = [];
@@ -378,6 +381,7 @@
       currentEmoji = emoji;
       previewSlots.forEach((s) => { s.textContent = emoji; });
       chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.emoji === emoji)));
+      undoBtn.disabled = emoji === openEmoji;
       demo.refresh();
     }
 
@@ -385,6 +389,8 @@
       input.value = '';
       use(c.dataset.emoji);
     }));
+    undoBtn.addEventListener('click', () => { input.value = ''; use(openEmoji); });
+    resetBtn.addEventListener('click', () => { input.value = ''; use('🍌'); });
     input.addEventListener('input', () => {
       const g = firstGrapheme(input.value);
       if (g) use(g);

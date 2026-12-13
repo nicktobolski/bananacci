@@ -25,7 +25,7 @@ Ever tried to find the perfect volume on a powerful audio system, only to discov
 ## ✨ Features
 
 - **🍌 Visual Feedback**: See your volume level with 0-13 large full-color banana emojis
-- **🔥 Pick Your Own Emoji**: Not a banana person? Swap in any emoji from Settings, with a live preview
+- **🔥 Pick Your Own Emoji**: Not a banana person? Swap in any emoji from Settings. Changes apply instantly, and **Undo changes** puts back what you had
 - **🎛️ 13-Step Control**: 13 steps up from mute, one banana each (1%, 3%, 5%, 8%, 13%, 21%, 32%, 44%, 57%, 70%, 83%, 92%, 100%)
 - **🎵 Smooth Fading**: Beautiful volume transitions instead of jarring jumps
 - **🔊 Auto-Unmute**: Automatically unmutes when you increase from 0%
@@ -68,7 +68,7 @@ Prefer not to install anything? Download the `BananacciVolume-vX.X.X.zip` from t
 - **Volume Down Key**: Decrease volume (shows fewer bananas)
 - **Hold Keys**: Rapidly adjust volume by holding down the keys
 - **Right-click the tray icon** (bottom-right of the taskbar) for:
-  - **Settings...** (or just double-click the tray icon): choose the emoji the volume bar is made of. Pick a preset, type or paste one, or click **Open emoji picker...** to choose from every emoji Windows has. The overlay previews your choice; click **Save** to keep it, or **Cancel** to go back
+  - **Settings...** (or just double-click the tray icon): choose the emoji the volume bar is made of. Pick a preset, type or paste one, or click **Open emoji picker...** to choose from every emoji Windows has. Your pick shows on the overlay and is saved right away, with no Save button needed. **Undo changes** puts back whatever you had when you opened Settings
   - **Start with Windows**: check or uncheck to control whether Bananacci launches when you sign in
   - **Uninstall...**: removes Bananacci completely (it's also listed under **Settings › Apps**)
   - **Exit**: closes Bananacci until you open it again from the Start menu

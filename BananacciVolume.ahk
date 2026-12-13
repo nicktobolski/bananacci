@@ -28,7 +28,7 @@ global DEFAULT_EMOJI := "🍌"
 global OVERLAY_EMOJI := DEFAULT_EMOJI
 global SETTINGS_FILE := A_AppData . "\Bananacci Volume\settings.ini"
 global settingsGui := ""
-global settingsSavedEmoji := DEFAULT_EMOJI  ; the saved emoji while Settings previews others
+global settingsOpenEmoji := DEFAULT_EMOJI  ; the emoji when Settings opened, restored by Undo
 
 ; Gap (in 96-DPI pixels) between the bottom of the overlay and the top of whatever is
 ; visible at the bottom of the screen: the taskbar when it's shown, else the screen edge.
@@ -741,13 +741,13 @@ SaveSettings(path := "")
 ; Function to open the Settings window (tray icon > Settings..., or double-click the icon)
 ShowSettings(*)
 {
-    global settingsGui, settingsSavedEmoji, OVERLAY_EMOJI, DEFAULT_EMOJI, APP_NAME
+    global settingsGui, settingsOpenEmoji, OVERLAY_EMOJI, DEFAULT_EMOJI, APP_NAME
     if (settingsGui)
     {
         settingsGui.Show()  ; already open: bring it to the front
         return
     }
-    settingsSavedEmoji := OVERLAY_EMOJI  ; restored on Cancel, undoing any preview
+    settingsOpenEmoji := OVERLAY_EMOJI  ; Undo goes back to this
 
     presets := ["🍌", "🔥", "🎵", "⭐", "❤️", "🐱", "🍕", "🚀"]
     btnW := 40, gap := 4
@@ -760,7 +760,7 @@ ShowSettings(*)
     g.Add("Text", "xm", "Volume emoji")
     g.SetFont("s20", "Segoe UI Emoji")
     g.Add("Edit", "xm y+6 w90 Center vEmoji", OVERLAY_EMOJI)
-        .OnEvent("Change", (*) => SetTimer(PreviewSettingsEmoji, -250))
+        .OnEvent("Change", (*) => SetTimer(ApplySettingsEmoji, -250))
     g.SetFont("s10", "Segoe UI")
     g.Add("Button", "x+8 yp hp w150", "Open emoji picker...").OnEvent("Click", OpenEmojiPicker)
 
@@ -773,24 +773,26 @@ ShowSettings(*)
     g.Add("Text", "xm y+10 cGray", "Tip: Win + . also opens the picker while the box is selected.")
     g.Add("Text", "xm y+4 w" . rowW . " cRed vError")
 
+    ; No Save/Cancel: every valid pick applies and is saved right away.
+    ; Undo puts back whatever was set when this window opened.
     g.SetFont("s10", "Segoe UI")
     g.Add("Button", "xm y+8 w110", "Reset to " . DEFAULT_EMOJI)
         .OnEvent("Click", (*) => SetSettingsEmoji(DEFAULT_EMOJI))
-    g.Add("Button", "x" . (16 + rowW - 168) . " yp w80", "Cancel").OnEvent("Click", CancelSettings)
-    g.Add("Button", "x+8 yp w80 Default", "Save").OnEvent("Click", SaveSettingsFromGui)
+    g.Add("Button", "x" . (16 + rowW - 110) . " yp w110 Disabled vUndo", "Undo changes")
+        .OnEvent("Click", (*) => SetSettingsEmoji(settingsOpenEmoji))
 
-    g.OnEvent("Close", CancelSettings)
-    g.OnEvent("Escape", CancelSettings)
+    g.OnEvent("Close", CloseSettings)
+    g.OnEvent("Escape", CloseSettings)
     settingsGui := g
     g.Show()
 }
 
-; Function to put an emoji in the Settings box (preset buttons, Reset) and preview it
+; Function to put an emoji in the Settings box (preset buttons, Reset, Undo) and apply it
 SetSettingsEmoji(emoji)
 {
     global settingsGui
     settingsGui["Emoji"].Value := emoji
-    PreviewSettingsEmoji()
+    ApplySettingsEmoji()
 }
 
 ; Function called by the "Open emoji picker..." button: opens the Windows emoji panel
@@ -804,57 +806,36 @@ OpenEmojiPicker(*)
     Send("#.")
 }
 
-; Function to preview the emoji typed in Settings on the real overlay (debounced timer)
-PreviewSettingsEmoji()
+; Function to apply the emoji in the Settings box: shows it on the real overlay and saves
+; it straight away (called directly, or by a debounced timer while typing)
+ApplySettingsEmoji()
 {
-    global settingsGui
-    SetTimer(PreviewSettingsEmoji, 0)
+    global settingsGui, settingsOpenEmoji, OVERLAY_EMOJI
+    SetTimer(ApplySettingsEmoji, 0)
     if (!settingsGui)
         return
     emoji := Trim(settingsGui["Emoji"].Value)
     err := ValidateEmoji(emoji)
-    settingsGui["Error"].Value := err
-    if (err = "")
+    if (err = "" && emoji !== OVERLAY_EMOJI)  ; unchanged: no preview flash, no rewrite
+    {
         SetOverlayEmoji(emoji)
-}
-
-; Function called by the Settings window's Save button
-SaveSettingsFromGui(*)
-{
-    global settingsGui, settingsSavedEmoji, APP_NAME
-    SetTimer(PreviewSettingsEmoji, 0)
-    emoji := Trim(settingsGui["Emoji"].Value)
-    err := ValidateEmoji(emoji)
-    if (err != "")
-    {
-        settingsGui["Error"].Value := err
-        return
+        try
+            SaveSettings()
+        catch as e
+            err := "Couldn't save: " . e.Message
     }
-    SetOverlayEmoji(emoji, false)
-    try
-        SaveSettings()
-    catch as e
-    {
-        MsgBox("Couldn't save your settings:`n" . e.Message, APP_NAME, "Icon! Owner" . settingsGui.Hwnd)
-        return
-    }
-    settingsSavedEmoji := emoji
-    CloseSettings()
+    settingsGui["Error"].Value := err
+    settingsGui["Undo"].Enabled := (OVERLAY_EMOJI !== settingsOpenEmoji)
 }
 
-; Function called by Cancel, Esc and the window's close button: undo any preview
-CancelSettings(*)
-{
-    global settingsSavedEmoji
-    SetTimer(PreviewSettingsEmoji, 0)
-    SetOverlayEmoji(settingsSavedEmoji, false)
-    CloseSettings()
-}
-
-; Function to close the Settings window
-CloseSettings()
+; Function to close the Settings window (close button or Esc). A pick typed in the last
+; moment is applied first; anything invalid is dropped and the last good emoji stays.
+CloseSettings(*)
 {
     global settingsGui
+    if (!settingsGui)
+        return
+    ApplySettingsEmoji()
     try
         settingsGui.Destroy()
     settingsGui := ""
@@ -946,7 +927,7 @@ ToggleStartup(itemName, *)
 ; Writes results to stdout; returns 0 if all pass, else 1.
 RunSelfTest()
 {
-    global VOLUME_LEVELS, BANANA_SIZE, OVERLAY_GAP, OVERLAY_EMOJI
+    global VOLUME_LEVELS, BANANA_SIZE, OVERLAY_GAP, OVERLAY_EMOJI, SETTINGS_FILE, settingsGui, settingsOpenEmoji
     bananas := VOLUME_LEVELS.Length - 1
     failures := 0, checked := 0, skipped := 0
     report := ""
@@ -985,6 +966,63 @@ RunSelfTest()
         OVERLAY_EMOJI := savedEmoji
         SplitPath(iniPath, , &iniDir)
         try DirDelete(iniDir, true)
+    }
+
+    ; --- Settings window: picks apply + save at once, Undo restores the opening emoji ---
+    ; Uses a throwaway settings file so the real one is never touched.
+    savedEmoji := OVERLAY_EMOJI, savedFile := SETTINGS_FILE
+    SETTINGS_FILE := A_Temp . "\bananacci-selftest-gui-" . A_TickCount . "\settings.ini"
+    checks := []  ; [passed, description]
+    try
+    {
+        OVERLAY_EMOJI := "🍌"
+        ShowSettings()
+        checks.Push([!settingsGui["Undo"].Enabled, "Undo should start disabled"])
+
+        SetSettingsEmoji("🔥")
+        got := IniRead(SETTINGS_FILE, "Overlay", "Emoji", "")
+        checks.Push([OVERLAY_EMOJI == "🔥" && got == "🔥", "picking 🔥 should apply and save it, got " . OVERLAY_EMOJI . " / " . got])
+        checks.Push([settingsGui["Undo"].Enabled, "Undo should be enabled after a change"])
+
+        settingsGui["Emoji"].Value := "hello"
+        ApplySettingsEmoji()
+        got := IniRead(SETTINGS_FILE, "Overlay", "Emoji", "")
+        checks.Push([OVERLAY_EMOJI == "🔥" && got == "🔥", "invalid text must not replace the emoji"])
+        checks.Push([settingsGui["Error"].Value != "", "invalid text should show an error"])
+
+        SetSettingsEmoji(settingsOpenEmoji)  ; what the Undo button does
+        got := IniRead(SETTINGS_FILE, "Overlay", "Emoji", "")
+        checks.Push([OVERLAY_EMOJI == "🍌" && got == "🍌", "Undo should restore and save 🍌, got " . OVERLAY_EMOJI . " / " . got])
+        checks.Push([!settingsGui["Undo"].Enabled, "Undo should disable once back at the opening emoji"])
+
+        settingsGui["Emoji"].Value := "⭐"  ; typed; the debounce timer hasn't fired yet
+        CloseSettings()
+        got := IniRead(SETTINGS_FILE, "Overlay", "Emoji", "")
+        checks.Push([settingsGui = "", "closing should destroy the window"])
+        checks.Push([OVERLAY_EMOJI == "⭐" && got == "⭐", "a pick typed just before closing should still apply, got " . OVERLAY_EMOJI . " / " . got])
+
+        ShowSettings()
+        checks.Push([settingsOpenEmoji == "⭐" && !settingsGui["Undo"].Enabled, "reopening should start a fresh Undo point"])
+        CloseSettings()
+    }
+    catch as e
+        checks.Push([false, "threw: " . e.Message])
+    finally
+    {
+        if (settingsGui)
+            try settingsGui.Destroy()
+        settingsGui := ""
+        DestroyVolumeGUI()
+        OVERLAY_EMOJI := savedEmoji
+        SplitPath(SETTINGS_FILE, , &guiDir)
+        try DirDelete(guiDir, true)
+        SETTINGS_FILE := savedFile
+    }
+    for c in checks
+    {
+        checked++
+        if (!c[1])
+            failures++, report .= "FAIL settings window: " . c[2] . "`n"
     }
 
     ; --- Layout ---

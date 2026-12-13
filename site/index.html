@@ -211,7 +211,7 @@
           <h2 class="reveal">Not a banana person?</h2>
           <p class="section__lede reveal">
             We don't understand you, but we support you. Swap the banana for any emoji from the Settings
-            window, with a live preview. Try it here (it changes the demo up top too).
+            window. Changes apply instantly, and Undo puts back what you had. Try it here (it changes the demo up top too).
           </p>
           <div class="chips reveal" role="group" aria-label="Choose an emoji">
             <button class="chip emoji" type="button" aria-pressed="true" data-emoji="🍌" aria-label="Banana">🍌</button>
@@ -227,12 +227,15 @@
             <input id="custom-emoji" type="text" inputmode="text" autocomplete="off" placeholder="🥑" maxlength="16">
           </label>
         </div>
-        <div class="settings-window reveal" aria-hidden="true">
-          <div class="settings-window__bar"><span>Bananacci Settings</span><span class="settings-window__x">✕</span></div>
+        <div class="settings-window reveal">
+          <div class="settings-window__bar" aria-hidden="true"><span>Bananacci Settings</span><span class="settings-window__x">✕</span></div>
           <div class="settings-window__body">
-            <p class="settings-window__label">Preview</p>
-            <div class="settings-window__preview" id="swap-preview"></div>
-            <div class="settings-window__buttons"><span class="fakebtn">Cancel</span><span class="fakebtn fakebtn--primary">Save</span></div>
+            <p class="settings-window__label" aria-hidden="true">Your overlay</p>
+            <div class="settings-window__preview" id="swap-preview" aria-hidden="true"></div>
+            <div class="settings-window__buttons">
+              <button class="fakebtn" id="swap-reset" type="button">Reset to <span class="emoji">🍌</span></button>
+              <button class="fakebtn" id="swap-undo" type="button" disabled>Undo changes</button>
+            </div>
           </div>
         </div>
       </div>

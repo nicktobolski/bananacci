@@ -658,9 +658,18 @@ html:not(.js) .bar__fill { height: max(6px, calc(var(--plot-h) * var(--h) / 100)
   background: linear-gradient(135deg, var(--sky-1), var(--sky-2) 55%, var(--sky-3));
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.15));
 }
-.settings-window__buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
-.fakebtn { padding: 0.4em 1.2em; font-size: 0.9rem; font-weight: 600; border: 1px solid #c8c8d0; border-radius: 6px; background: #fff; }
-.fakebtn--primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.settings-window__buttons { display: flex; justify-content: space-between; gap: 0.5rem; margin-top: 1rem; }
+.fakebtn {
+  padding: 0.4em 1.2em;
+  font: 600 0.9rem/1.4 var(--font);
+  color: var(--ink);
+  border: 1px solid #c8c8d0;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+.fakebtn:hover:not(:disabled) { background: #eef0f5; border-color: #9a9aa6; }
+.fakebtn:disabled { color: #a3a3ad; cursor: default; }
 
 /* ==========================================================================
    KNOWN ISSUES + MEGA BANANA (the easter egg)
