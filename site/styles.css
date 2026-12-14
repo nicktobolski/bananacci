@@ -125,6 +125,7 @@ code {
 .nowin { display: none; }
 .not-windows [data-download] { display: none; }
 .not-windows .nowin { display: inline-flex; }
+.not-windows p.nowin { display: block; margin-top: 1rem; }
 
 /* ---------- Sections ---------- */
 
